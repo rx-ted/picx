@@ -44,27 +44,40 @@ request.interceptors.request.use((config) => {
 request.interceptors.response.use(
   (response) => {
     const data = response.data;
-    if (data.code === 401) {
+    // 兼容过渡期：HTTP 200 但业务码表示错误
+    if (data?.code === 401) {
       storage.local.remove('auth-token');
-      return Promise.reject(data.msg);
+      return Promise.reject(data.msg || 'Unauthorized');
     }
-    if (data.code !== 200) {
+    if (data?.code !== 200) {
       elNotify({
-        message: data.msg,
+        message: data?.msg || 'Request failed',
         duration: 0,
         type: 'error',
       });
-      return Promise.reject(data.msg);
+      return Promise.reject(data?.msg || 'Request failed');
     }
     return data.data;
   },
   (error) => {
+    const respData = error?.response?.data;
+    const msg =
+      (respData && typeof respData === 'object' && 'msg' in respData && respData.msg) ||
+      (typeof respData === 'string' ? respData : '') ||
+      error?.message ||
+      String(error);
+
+    if (error?.response?.status === 401 || respData?.code === 401) {
+      storage.local.remove('auth-token');
+      return Promise.reject(msg || 'Unauthorized');
+    }
+
     elNotify({
-      message: error?.response?.data || String(error),
+      message: msg || 'Request failed',
       duration: 0,
       type: 'error',
     });
-    return Promise.reject(error);
+    return Promise.reject(msg || error);
   },
 );
 

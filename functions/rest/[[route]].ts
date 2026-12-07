@@ -1,4 +1,5 @@
-import { Hono } from 'hono';
+import { OpenAPIHono } from '@hono/zod-openapi';
+import { apiReference } from '@scalar/hono-api-reference';
 import { handle } from 'hono/cloudflare-pages';
 import { cors } from 'hono/cors';
 import { Fail } from './type';
@@ -14,14 +15,74 @@ import albumRoutes from './routes/album';
 import adminRoutes from './routes/admin';
 import settingsRoutes from './routes/settings';
 import apiKeyRoutes from './routes/api-keys';
-// 导入 user 路由的处理函数
-import { userMeHandler, userMeStatsHandler } from './routes/user';
+import userRoutes from './routes/user';
 
-const app = new Hono<AppEnv>().basePath('/rest');
+const app = new OpenAPIHono<AppEnv>({
+  defaultHook: (result, c) => {
+    if (!result.success) {
+      const firstIssue = result.error.issues[0];
+      const msg = firstIssue?.message || 'Invalid request';
+      return c.json(Fail(msg, 400), 400);
+    }
+  },
+}).basePath('/rest');
+
+app.openAPIRegistry.registerComponent('securitySchemes', 'BearerAuth', {
+  type: 'http',
+  scheme: 'bearer',
+  bearerFormat: 'JWT',
+  description: 'User JWT token. Frontend sends as `Authorization: Bearer <jwt>`.',
+});
+
+app.openAPIRegistry.registerComponent('securitySchemes', 'ApiKeyAuth', {
+  type: 'apiKey',
+  in: 'header',
+  name: 'X-API-Key',
+  description:
+    'API Key in format `px_{prefix}.{secret}`. Can also be passed via Authorization header. Limited to whitelisted endpoints.',
+});
+
+app.openAPIRegistry.registerComponent('securitySchemes', 'AdminTokenAuth', {
+  type: 'apiKey',
+  in: 'header',
+  name: 'Authorization',
+  description:
+    'Admin token (PICX_AUTH_TOKEN). Only works when ALLOW_TOKEN_LOGIN=true. Shares Authorization header semantics with JWT.',
+});
+
 app.use('*', cors());
+
+// OpenAPI documentation access control (default: enabled)
+app.use('/openapi.json', async (c, next) => {
+  if (c.env.API_DOCS_ENABLED === 'false') return c.json(Fail('not found', 404), 404);
+  await next();
+});
+app.use('/docs', async (c, next) => {
+  if (c.env.API_DOCS_ENABLED === 'false') return c.json(Fail('not found', 404), 404);
+  await next();
+});
+
+// OpenAPI documentation (must be registered before catch-all image routes)
+app.doc31('/openapi.json', {
+  openapi: '3.1.0',
+  info: {
+    title: 'roim-picx API',
+    version: '1.0.0',
+    description: 'Image hosting service API',
+  },
+  servers: [{ url: '/rest', description: 'Current origin (/rest)' }],
+});
+
+app.get(
+  '/docs',
+  apiReference({
+    url: '/rest/openapi.json',
+    pageTitle: 'roim-picx API Reference',
+  }),
+);
+
 // 注册明确的 user 路由（必须在 imageRoutes 的通配符路由之前）
-app.get('/user/me', userMeHandler);
-app.get('/user/me/stats', userMeStatsHandler);
+app.route('/', userRoutes);
 
 // Register route modules
 app.route('/', authRoutes);
@@ -37,12 +98,12 @@ app.route('/', imageRoutes); // Must be last due to catch-all route
 // Error handling
 app.onError((err, c) => {
   console.error(`${err}`);
-  return c.json(Fail(err.message), 500);
+  return c.json(Fail(err.message, 500), 500);
 });
 
 // Not found handling
 app.notFound((c) => {
-  return c.json(Fail('not found'), 404);
+  return c.json(Fail('not found', 404), 404);
 });
 
 export const onRequest = handle(app);

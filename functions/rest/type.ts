@@ -58,10 +58,10 @@ export function FailCode(msg: string, code: number): Result {
   };
 }
 
-export function Fail(msg: string): Result {
+export function Fail(msg: string, code: number = StatusCode.ERROR): Result {
   return <Result>{
-    code: StatusCode.ERROR,
-    msg: msg,
+    code,
+    msg,
     data: null,
   };
 }
@@ -81,8 +81,15 @@ export function Build(data: any, msg: string): Result {
 }
 const StatusCode = {
   OK: 200,
-  ERROR: 500,
+  BadRequest: 400,
   NotAuth: 401,
+  Forbidden: 403,
+  NotFound: 404,
+  Conflict: 409,
+  PayloadTooLarge: 413,
+  UnsupportedMediaType: 415,
+  TooManyRequests: 429,
+  ERROR: 500,
 };
 
 export interface AuthToken {

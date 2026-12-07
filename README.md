@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/favicon.ico" alt="roim-picx" width="120" height="120">
+  <img src="docs/images/favicon.ico" alt="roim-picx" width="120" height="120">
 </p>
 
 <h1 align="center">roim-picx</h1>
@@ -20,7 +20,7 @@
 ## 📢 预览说明
 
 > [!WARNING]
-> 在线预览地址仅作演示使用，每天有使用限额，请勿大量上传图片。  
+> 在线预览地址仅作演示使用，每天有使用限额，请勿大量上传图片。
 > **请勿将预览图床地址用于生产环境**，数据会定期清理。
 
 **预览 Token：** `4xVSYkCKw2ExbPNEaMPjCnaaOowU9sTf`
@@ -78,7 +78,7 @@ graph TB
     subgraph 用户端
         A[浏览器] -->|HTTPS| B[Cloudflare CDN]
     end
-    
+
     subgraph Cloudflare 基础设施
         B --> C[Pages 静态托管]
         B --> D[Pages Functions]
@@ -86,7 +86,7 @@ graph TB
         D -->|持久化| H[(D1 数据库)]
         D -->|会话管理| F[(KV 键值存储)]
     end
-    
+
     subgraph 第三方服务
         D -->|OAuth 认证| G[GitHub API]
     end
@@ -170,38 +170,38 @@ sequenceDiagram
 
 ### 2️⃣ 注册 Cloudflare 并开通 R2 服务
 
-![开通 R2 服务](docs/r2.png)
+![开通 R2 服务](docs/images/r2.png)
 
 ### 3️⃣ 创建 Pages 项目
 
 找到 Pages 选项并创建项目
 
-![创建项目](docs/1.png)
+![创建项目](docs/images/1.png)
 
 ### 4️⃣ 链接代码仓库
 
 连接 GitHub 或 GitLab 并选择需要构建的项目
 
-![链接仓库](docs/2.png)
+![链接仓库](docs/images/2.png)
 
 ### 5️⃣ 设置环境变量
 
-![设置环境变量](docs/3.png)
+![设置环境变量](docs/images/3.png)
 
 ### 6️⃣ 绑定 R2 和 KV 服务
 
 在项目创建后，设置项目的函数信息绑定 R2 和 KV 服务
 
-![绑定服务](docs/build_setting.png)
+![绑定服务](docs/images/build_setting.png)
 
 ### 7️⃣ 构建项目
 
 构建项目，提示成功即可访问
 
-![构建成功](docs/build_success.png)
+![构建成功](docs/images/build_success.png)
 
 > [!NOTE]
-> Pages 的函数变量名称需要与项目的变量名称一致。  
+> Pages 的函数变量名称需要与项目的变量名称一致。
 > 如需修改 functions 里面的 Env 命名空间，对应的文件是 `[[route]].ts`
 
 ### 8️⃣ 数据库迁移
@@ -285,51 +285,51 @@ wrangler d1 migrations apply <YOUR_DATABASE_NAME> --remote
 <table>
   <tr>
     <td align="center">
-      <img src="docs/auth_page.png" alt="登录页面" width="400"><br>
+      <img src="docs/images/auth_page.png" alt="登录页面" width="400"><br>
       <sub><b>🔐 登录页面</b></sub>
     </td>
     <td align="center">
-      <img src="docs/manage.png" alt="管理页面" width="400"><br>
+      <img src="docs/images/manage.png" alt="管理页面" width="400"><br>
       <sub><b>📋 管理页面</b></sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/upload.png" alt="上传页面" width="400"><br>
+      <img src="docs/images/upload.png" alt="上传页面" width="400"><br>
       <sub><b>📤 上传页面</b></sub>
     </td>
     <td align="center">
-      <img src="docs/upload_select.png" alt="选择上传" width="400"><br>
+      <img src="docs/images/upload_select.png" alt="选择上传" width="400"><br>
       <sub><b>📂 选择上传</b></sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/upload_result.png" alt="上传结果" width="400"><br>
+      <img src="docs/images/upload_result.png" alt="上传结果" width="400"><br>
       <sub><b>✅ 上传结果</b></sub>
     </td>
     <td align="center">
-      <img src="docs/delete.png" alt="删除页面" width="400"><br>
+      <img src="docs/images/delete.png" alt="删除页面" width="400"><br>
       <sub><b>🗑️ 删除页面</b></sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/share_pwd.png" alt="图片分享" width="400"><br>
+      <img src="docs/images/share_pwd.png" alt="图片分享" width="400"><br>
       <sub><b>图片分享1</b></sub>
     </td>
     <td align="center">
-      <img src="docs/share_view.png" alt="图片分享" width="400"><br>
+      <img src="docs/images/share_view.png" alt="图片分享" width="400"><br>
       <sub><b>图片分享</b></sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/admin.png" alt="系统管理" width="400"><br>
+      <img src="docs/images/admin.png" alt="系统管理" width="400"><br>
       <sub><b>系统管理</b></sub>
     </td>
     <td align="center">
-    <img src="docs/albums.png" alt="相册管理" width="400"><br>
+    <img src="docs/images/albums.png" alt="相册管理" width="400"><br>
       <sub><b>相册管理</b></sub>
     </td>
   </tr>
@@ -341,15 +341,15 @@ wrangler d1 migrations apply <YOUR_DATABASE_NAME> --remote
 
 ### 步骤说明
 
-1. **注册 GitHub 应用**  
+1. **注册 GitHub 应用**
    前往 [GitHub Developer Settings](https://github.com/settings/apps) 注册一个新的 GitHub 应用
 
-2. **设置回调地址**  
+2. **设置回调地址**
    ```
    https://your-domain.com/auth
    ```
 
-3. **获取客户端凭证**  
+3. **获取客户端凭证**
    在应用中获取客户端 ID 和客户端密钥
 
 ### 配置截图
@@ -357,35 +357,41 @@ wrangler d1 migrations apply <YOUR_DATABASE_NAME> --remote
 <table>
   <tr>
     <td align="center">
-      <img src="docs/create.png" alt="找到设置" width="280"><br>
+      <img src="docs/images/create.png" alt="找到设置" width="280"><br>
       <sub><b>找到设置</b></sub>
     </td>
     <td align="center">
-      <img src="docs/create_2.png" alt="进入开发者设置" width="280"><br>
+      <img src="docs/images/create_2.png" alt="进入开发者设置" width="280"><br>
       <sub><b>进入开发者设置</b></sub>
     </td>
     <td align="center">
-      <img src="docs/create_3.png" alt="创建应用" width="280"><br>
+      <img src="docs/images/create_3.png" alt="创建应用" width="280"><br>
       <sub><b>创建应用</b></sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/create_4.png" alt="填写应用信息" width="280"><br>
+      <img src="docs/images/create_4.png" alt="填写应用信息" width="280"><br>
       <sub><b>填写应用信息</b></sub>
     </td>
     <td align="center">
-      <img src="docs/create_5.png" alt="设置密钥" width="280"><br>
+      <img src="docs/images/create_5.png" alt="设置密钥" width="280"><br>
       <sub><b>设置密钥</b></sub>
     </td>
     <td align="center">
-      <img src="docs/create_6.png" alt="获取密钥" width="280"><br>
+      <img src="docs/images/create_6.png" alt="获取密钥" width="280"><br>
       <sub><b>获取密钥</b></sub>
     </td>
   </tr>
 </table>
 
 ---
+## AI Development
+
+For AI coding agents, read [docs/AI_CONTEXT.md](docs/AI_CONTEXT.md)
+before exploring the codebase. It provides architecture,
+file navigation, API entry points, and task-oriented reading guidance.
+
 
 ## 🙏 致谢
 

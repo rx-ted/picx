@@ -54,7 +54,7 @@ export const rateLimitKV = (config: Partial<RateLimitConfig> = {}) => {
 
       if (count >= limit) {
         // Rate limit exceeded
-        return c.json(Fail(`请求过于频繁，请 ${windowSeconds} 秒后再试`), 429);
+        return c.json(Fail(`请求过于频繁，请 ${windowSeconds} 秒后再试`, 429), 429);
       }
 
       // Increment counter with TTL
@@ -125,7 +125,7 @@ export const rateLimit = (config: Partial<RateLimitConfig> = {}) => {
     }
 
     if (record.count >= limit) {
-      return c.json(Fail(`请求过于频繁，请 ${windowSeconds} 秒后再试`), 429);
+      return c.json(Fail(`请求过于频繁，请 ${windowSeconds} 秒后再试`, 429), 429);
     }
 
     // Increment count

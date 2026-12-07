@@ -24,6 +24,7 @@ export type Bindings = {
   HF_TOKEN?: string; // Hugging Face Token
   HF_REPO?: string; // Hugging Face Repository (username/dataset)
   STORAGE_TYPE?: 'R2' | 'HF'; // Default storage type
+  API_DOCS_ENABLED?: string; // OpenAPI docs toggle ('false' to disable)
 };
 
 export type Variables = {
@@ -188,7 +189,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
   const xApiKey = c.req.header('X-API-Key');
 
   if (!token && !xApiKey) {
-    return c.json(NotAuth());
+    return c.json(NotAuth(), 401);
   }
 
   // Use X-API-Key if present, otherwise use Authorization header
@@ -199,19 +200,19 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
   }
 
   if (!token) {
-    return c.json(NotAuth());
+    return c.json(NotAuth(), 401);
   }
 
   const authKey = c.env.PICX_AUTH_TOKEN;
   if (!authKey) {
-    return c.json(Fail('system not auth setting'));
+    return c.json(Fail('system not auth setting'), 500);
   }
 
   // 1. Check if it's the system Admin Token
   if (token === authKey) {
     // ... (existing admin token logic)
     if (c.env.ALLOW_TOKEN_LOGIN !== 'true') {
-      return c.json(FailCode('Token login is disabled', StatusCode.NotAuth));
+      return c.json(FailCode('Token login is disabled', StatusCode.NotAuth), 401);
     }
     c.set('isAdminToken', true);
     try {
@@ -230,7 +231,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
       const [rawPrefix, secret] = token.split('.');
       const prefix = rawPrefix ? rawPrefix.replace(/^px_/, '') : '';
       if (!prefix || !secret) {
-        return c.json(FailCode('Invalid API Key format', StatusCode.NotAuth));
+        return c.json(FailCode('Invalid API Key format', StatusCode.NotAuth), 401);
       }
 
       const keyRecord = await c.env.DB.prepare(
@@ -240,7 +241,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
         .first<ApiKey>();
 
       if (!keyRecord) {
-        return c.json(FailCode('Invalid or inactive API Key', StatusCode.NotAuth));
+        return c.json(FailCode('Invalid or inactive API Key', StatusCode.NotAuth), 401);
       }
 
       // Simple hash comparison (using a fast hash like SHA-256)
@@ -251,14 +252,14 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
       const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 
       if (hashHex !== keyRecord.key_hash) {
-        return c.json(FailCode('Invalid API Key secret', StatusCode.NotAuth));
+        return c.json(FailCode('Invalid API Key secret', StatusCode.NotAuth), 401);
       }
 
       // Check expiration
       if (keyRecord.expires_at) {
         const expiresAt = new Date(keyRecord.expires_at).getTime();
         if (!Number.isNaN(expiresAt) && Date.now() > expiresAt) {
-          return c.json(FailCode('API Key expired', StatusCode.NotAuth));
+          return c.json(FailCode('API Key expired', StatusCode.NotAuth), 401);
         }
       }
 
@@ -277,7 +278,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
         .first<DbUser>();
 
       if (!dbUser) {
-        return c.json(FailCode('User associated with API Key not found', StatusCode.NotAuth));
+        return c.json(FailCode('User associated with API Key not found', StatusCode.NotAuth), 401);
       }
 
       const user: User = {
@@ -311,6 +312,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
             'API Key has limited permissions. Only upload, list, and delete are allowed.',
             403,
           ),
+          403,
         );
       }
 
@@ -327,6 +329,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
       console.error('API Key validation failed:', e);
       return c.json(
         FailCode(`API Key validation failed: ${(e as Error).message}`, StatusCode.NotAuth),
+        401,
       );
     }
   }
@@ -351,7 +354,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
   } catch (e) {
     // JWT 验证失败
     console.error(`Auth failed: ${(e as Error).message}`);
-    return c.json(FailCode(`auth fail: ${(e as Error).message}`, StatusCode.NotAuth));
+    return c.json(FailCode(`auth fail: ${(e as Error).message}`, StatusCode.NotAuth), 401);
   }
 };
 
@@ -370,14 +373,14 @@ export const adminAuth = async (c: any, next: any) => {
 
   // 检查用户角色
   if (!user) {
-    return c.json(FailCode('需要登录', StatusCode.NotAuth));
+    return c.json(FailCode('需要登录', StatusCode.NotAuth), 401);
   }
 
   // 检查是否是管理员
   // 注意：这里需要传入 ADMIN_USERS 环境变量
   const isAdmin = user.role === 'admin' || isAdminUser(user.login, c.env.ADMIN_USERS);
   if (!isAdmin) {
-    return c.json(FailCode('需要管理员权限', StatusCode.NotAuth));
+    return c.json(FailCode('需要管理员权限', StatusCode.Forbidden), 403);
   }
 
   await next();

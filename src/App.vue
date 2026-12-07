@@ -15,7 +15,7 @@ const elLocale = computed(() => (locale.value.startsWith('zh') ? zhCn : en));
 document.title = SITE_NAME;
 
 onMounted(() => {
-	initTheme();
+  initTheme();
 });
 </script>
 

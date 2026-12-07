@@ -1,25 +1,48 @@
-import { Hono } from 'hono';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { Ok, Fail, type Folder } from '../type';
 import { auth, type AppEnv } from '../middleware/auth';
+import { ApiErrorResponses, okJson } from '../schemas/response';
 
-const folderRoutes = new Hono<AppEnv>();
+const folderRoutes = new OpenAPIHono<AppEnv>();
 
-// 创建目录
-folderRoutes.post('/folder', auth, async (c) => {
+const createFolderRoute = createRoute({
+  method: 'post',
+  path: '/folder',
+  operationId: 'post_folder',
+  tags: ['Folders'],
+  summary: 'Create folder',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }, { ApiKeyAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: { 'application/json': { schema: z.object({ name: z.string().min(1) }) } },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.string(), 'Created'),
+    ...ApiErrorResponses,
+  },
+});
+
+folderRoutes.openapi(createFolderRoute, async (c) => {
   try {
-    const data = await c.req.json<Folder>();
-    // Allow letters, numbers, underscores, hyphens and Chinese
+    const data = (await c.req.json()) as Folder;
     const regx = /^[A-Za-z0-9_-\u4e00-\u9fa5]+$/;
     if (!data.name || !regx.test(data.name)) {
       return c.json(
-        Fail('Folder name error: only letters, numbers, underscores, hyphens and Chinese allowed'),
+        Fail(
+          'Folder name error: only letters, numbers, underscores, hyphens and Chinese allowed',
+          400,
+        ),
+        400,
       );
     }
     await c.env.PICX.put(`${data.name}/`, null);
-    return c.json(Ok('Success'));
+    return c.json(Ok('Success'), 200);
   } catch (e) {
     console.error('Create folder error:', e);
-    return c.json(Fail(`Create folder fail: ${(e as Error).message}`));
+    return c.json(Fail(`Create folder fail: ${(e as Error).message}`, 500), 500);
   }
 });
 

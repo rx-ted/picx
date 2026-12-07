@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { verify } from 'hono/jwt';
 import { Ok, Fail, type ImgItem, type ImgList, type ImgReq } from '../type';
 import type { User, DbImage } from '../type';
@@ -6,8 +6,9 @@ import { parseRange, hashPassword } from '../utils';
 import { auth, type AppEnv, getOrCreateSystemUser, loadUserPermissions } from '../middleware/auth';
 import { listRateLimit } from '../middleware/rateLimit';
 import { getProviderByType } from '../storage';
+import { ApiErrorResponses, okJson, ErrorResponseSchema } from '../schemas/response';
 
-const imageRoutes = new Hono<AppEnv>();
+const imageRoutes = new OpenAPIHono<AppEnv>();
 
 /**
  * 检查用户是否可以查看所有图片
@@ -23,8 +24,77 @@ function canViewAllImages(user: User | undefined, isAdminToken: boolean): boolea
   return false;
 }
 
+const ImgItemSchema = z
+  .object({
+    key: z.string(),
+    url: z.string(),
+    size: z.number(),
+    filename: z.string().optional(),
+    delToken: z.string().optional(),
+    originalName: z.string().optional(),
+    uploaderName: z.string().optional(),
+    uploadedBy: z.string().optional(),
+    uploadedAt: z.number().optional(),
+    storageType: z.enum(['R2', 'HF']).optional(),
+    tags: z.array(z.string()).optional(),
+    nsfw: z.boolean().optional(),
+    nsfwScore: z.number().nullable().optional(),
+    isPrivate: z.boolean().optional(),
+  })
+  .passthrough();
+
+const ImgListSchema = z
+  .object({
+    next: z.boolean(),
+    cursor: z.string().optional(),
+    list: z.array(ImgItemSchema),
+    prefixes: z.array(z.string()).optional(),
+    canViewAll: z.boolean().optional(),
+    total: z.number().optional(),
+  })
+  .passthrough();
+
+const ListBodySchema = z.object({
+  limit: z.number().int().optional(),
+  cursor: z.string().optional(),
+  delimiter: z.string().optional(),
+  keyword: z.string().optional(),
+});
+
+const KeyParamSchema = z.object({
+  id: z.string().openapi({ param: { name: 'id', in: 'path', required: true } }),
+});
+
+const TokenParamSchema = z.object({
+  token: z.string().openapi({ param: { name: 'token', in: 'path', required: true } }),
+});
+
 // list image (with rate limiting) - 从 D1 数据库查询
-imageRoutes.post('/list', listRateLimit, async (c) => {
+const listRoute = createRoute({
+  method: 'post',
+  path: '/list',
+  operationId: 'post_list',
+  tags: ['Images'],
+  summary: 'List images',
+  security: [],
+  middleware: [listRateLimit] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: ListBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(ImgListSchema, 'Image list'),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(listRoute, async (c) => {
   // 手动解析用户认证（不阻断匿名访问）
   let user: User | undefined;
   let isAdminToken = false;
@@ -51,7 +121,7 @@ imageRoutes.post('/list', listRateLimit, async (c) => {
   }
   const viewAll = canViewAllImages(user, isAdminToken);
 
-  const data = await c.req.json<ImgReq>();
+  const data = (await c.req.json()) as ImgReq;
   if (!data.limit) {
     data.limit = 10;
   }
@@ -207,26 +277,54 @@ imageRoutes.post('/list', listRateLimit, async (c) => {
         canViewAll: viewAll,
         total: countResult?.total || 0,
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to list images from DB:', e);
-    return c.json(Fail(`查询失败: ${(e as Error).message}`));
+    return c.json(Fail(`查询失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 // 更新图片标签
-imageRoutes.post('/updateTags', auth, async (c) => {
+const updateTagsRoute = createRoute({
+  method: 'post',
+  path: '/updateTags',
+  operationId: 'post_updatetags',
+  tags: ['Images'],
+  summary: 'Update image tags',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            key: z.string(),
+            tags: z.array(z.string()),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ key: z.string(), tags: z.array(z.string()) }), 'Updated tags'),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(updateTagsRoute, async (c) => {
   const user = c.get('user') as User | undefined;
   const isAdminToken = c.get('isAdminToken') || false;
 
   if (!user && !isAdminToken) {
-    return c.json(Fail('未授权'));
+    return c.json(Fail('未授权', 401), 401);
   }
 
   try {
-    const data = await c.req.json<{ key: string; tags: string[] }>();
+    const data = (await c.req.json()) as { key: string; tags: string[] };
     if (!data.key) {
-      return c.json(Fail('缺少图片 key'));
+      return c.json(Fail('缺少图片 key', 400), 400);
     }
 
     // 验证标签格式
@@ -240,14 +338,14 @@ imageRoutes.post('/updateTags', auth, async (c) => {
       .first<{ user_login: string }>();
 
     if (!image) {
-      return c.json(Fail('图片不存在'));
+      return c.json(Fail('图片不存在', 404), 404);
     }
 
     // 检查权限：只有图片所有者或管理员可以修改标签
     const canModify =
       isAdminToken || (user && (user.role === 'admin' || user.login === image.user_login));
     if (!canModify) {
-      return c.json(Fail('无权限修改此图片'));
+      return c.json(Fail('无权限修改此图片', 403), 403);
     }
 
     // 更新标签
@@ -256,19 +354,46 @@ imageRoutes.post('/updateTags', auth, async (c) => {
       .bind(tagsJson, data.key)
       .run();
 
-    return c.json(Ok({ key: data.key, tags: tags }));
+    return c.json(Ok({ key: data.key, tags: tags }), 200);
   } catch (e) {
     console.error('Failed to update image tags:', e);
-    return c.json(Fail(`更新标签失败: ${(e as Error).message}`));
+    return c.json(Fail(`更新标签失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 // 重命名文件
-imageRoutes.post('/rename', auth, async (c) => {
+const renameRoute = createRoute({
+  method: 'post',
+  path: '/rename',
+  operationId: 'post_rename',
+  tags: ['Images'],
+  summary: 'Rename image key',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            oldKey: z.string(),
+            newKey: z.string(),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ oldKey: z.string(), newKey: z.string() }), 'Renamed image'),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(renameRoute, async (c) => {
   try {
-    const data = await c.req.json<{ oldKey: string; newKey: string }>();
+    const data = (await c.req.json()) as { oldKey: string; newKey: string };
     if (!data.oldKey || !data.newKey) {
-      return c.json(Fail('Missing oldKey or newKey'));
+      return c.json(Fail('Missing oldKey or newKey', 400), 400);
     }
 
     // 获取图片详情以确定存储方式
@@ -277,13 +402,13 @@ imageRoutes.post('/rename', auth, async (c) => {
       .first<DbImage>();
 
     if (!img) {
-      return c.json(Fail('Image not found in DB'));
+      return c.json(Fail('Image not found in DB', 404), 404);
     }
 
     const provider = getProviderByType(c, img.storage_type || 'R2');
     const oldObject = await provider.get(data.oldKey);
     if (!oldObject) {
-      return c.json(Fail('File not found in storage'));
+      return c.json(Fail('File not found in storage', 404), 404);
     }
 
     // Copy file to new key
@@ -326,9 +451,9 @@ imageRoutes.post('/rename', auth, async (c) => {
       );
     }
 
-    return c.json(Ok({ oldKey: data.oldKey, newKey: data.newKey }));
+    return c.json(Ok({ oldKey: data.oldKey, newKey: data.newKey }), 200);
   } catch (e) {
-    return c.json(Fail(`Rename failed: ${(e as Error).message}`));
+    return c.json(Fail(`Rename failed: ${(e as Error).message}`, 500), 500);
   }
 });
 
@@ -364,22 +489,64 @@ async function deleteImageFromDb(c: any, key: string): Promise<void> {
 }
 
 // 删除key (GET方式，保持兼容)
-imageRoutes.get('/del/:id{.+}', async (c) => {
+const delByIdRoute = createRoute({
+  method: 'get',
+  path: '/del/:id{.+}',
+  operationId: 'get_del_id',
+  tags: ['Images'],
+  summary: 'Delete image by stored delete token/key id (compat)',
+  security: [],
+  request: {
+    params: KeyParamSchema,
+  },
+  responses: {
+    ...okJson(z.string(), 'Deleted key'),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(delByIdRoute, async (c) => {
   const key = c.req.param('id');
   if (!key) {
-    return c.json(Fail('not delete key'));
+    return c.json(Fail('not delete key', 400), 400);
   }
   // 同步删除 D1 记录和物理文件
   c.executionCtx.waitUntil(deleteImageFromDb(c, key));
-  return c.json(Ok(key));
+  return c.json(Ok(key), 200);
 });
 
 // delete image (DELETE方式)
-imageRoutes.delete('/', auth, async (c) => {
-  const params = await c.req.json<{ keys: string }>();
+const deleteImagesRoute = createRoute({
+  method: 'delete',
+  path: '/',
+  operationId: 'delete',
+  tags: ['Images'],
+  summary: 'Delete images by keys',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            keys: z.string().openapi({ description: 'Comma-separated image keys to delete' }),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.string(), 'Deleted keys'),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(deleteImagesRoute, async (c) => {
+  const params = (await c.req.json()) as { keys: string };
   const keys = params.keys;
   if (!keys || keys.length < 1) {
-    return c.json(Fail('not delete keys'));
+    return c.json(Fail('not delete keys', 400), 400);
   }
   const arr = keys.split(',');
   const user = c.get('user') as User | undefined;
@@ -407,18 +574,42 @@ imageRoutes.delete('/', auth, async (c) => {
   } catch (e) {
     console.log(`img delete error:${(e as Error).message}`);
   }
-  return c.json(Ok(keys));
+  return c.json(Ok(keys), 200);
 });
 
 // 获取删除链接信息 (公开)
-imageRoutes.get('/delInfo/:token', async (c) => {
+const delInfoRoute = createRoute({
+  method: 'get',
+  path: '/delInfo/{token}',
+  operationId: 'get_delinfo_token',
+  tags: ['Images'],
+  summary: 'Get delete-link image info',
+  security: [],
+  request: {
+    params: TokenParamSchema,
+  },
+  responses: {
+    ...okJson(
+      z.object({
+        key: z.string(),
+        url: z.string(),
+        size: z.number(),
+        originalName: z.string().nullable().optional(),
+      }),
+      'Delete link image info',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(delInfoRoute, async (c) => {
   const token = c.req.param('token');
   if (!token) {
-    return c.json(Fail('token is required'));
+    return c.json(Fail('token is required', 400), 400);
   }
   const key = await c.env.XK.get(`del:${token}`);
   if (!key) {
-    return c.json(Fail('Invalid or expired deletion link'));
+    return c.json(Fail('Invalid or expired deletion link', 404), 404);
   }
 
   // 获取图片详情
@@ -426,13 +617,13 @@ imageRoutes.get('/delInfo/:token', async (c) => {
     .bind(key)
     .first<DbImage>();
   if (!img) {
-    return c.json(Fail('Image metadata not found'));
+    return c.json(Fail('Image metadata not found', 404), 404);
   }
 
   const provider = getProviderByType(c, img.storage_type || 'R2');
   const object = await provider.head(key);
   if (!object) {
-    return c.json(Fail('Image not found in storage'));
+    return c.json(Fail('Image not found in storage', 404), 404);
   }
 
   return c.json(
@@ -442,45 +633,89 @@ imageRoutes.get('/delInfo/:token', async (c) => {
       size: object.size,
       originalName: img.original_name,
     }),
+    200,
   );
 });
 
 // 确认删除图片 (公开)
-imageRoutes.post('/delImage/:token', async (c) => {
+const delImageRoute = createRoute({
+  method: 'post',
+  path: '/delImage/{token}',
+  operationId: 'post_delimage_token',
+  tags: ['Images'],
+  summary: 'Delete image by delete token',
+  security: [],
+  request: {
+    params: TokenParamSchema,
+  },
+  responses: {
+    ...okJson(z.string(), 'Delete result'),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(delImageRoute, async (c) => {
   const token = c.req.param('token');
   if (!token) {
-    return c.json(Fail('token is required'));
+    return c.json(Fail('token is required', 400), 400);
   }
   const key = await c.env.XK.get(`del:${token}`);
   if (!key) {
-    return c.json(Fail('Invalid or expired deletion link'));
+    return c.json(Fail('Invalid or expired deletion link', 404), 404);
   }
 
   try {
     await deleteImageFromDb(c, key);
     await c.env.XK.delete(`del:${token}`);
-    return c.json(Ok('Delete success'));
+    return c.json(Ok('Delete success'), 200);
   } catch (e) {
-    return c.json(Fail(`Delete failed: ${(e as Error).message}`));
+    return c.json(Fail(`Delete failed: ${(e as Error).message}`, 500), 500);
   }
 });
 
 // 4a: Set image as private with password
-imageRoutes.post('/image/set-private', auth, async (c) => {
-  const user = c.get('user') as User | undefined;
-  if (!user) return c.json(Fail('Not authenticated'), 401);
+const setPrivateRoute = createRoute({
+  method: 'post',
+  path: '/image/set-private',
+  operationId: 'post_image_set_private',
+  tags: ['Images'],
+  summary: 'Set image as private',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            key: z.string(),
+            password: z.string(),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ key: z.string(), isPrivate: z.boolean() }), 'Image set private'),
+    ...ApiErrorResponses,
+  },
+});
 
-  const { key, password } = await c.req.json<{ key: string; password: string }>();
-  if (!key || !password) return c.json(Fail('Missing key or password'));
+imageRoutes.openapi(setPrivateRoute, async (c) => {
+  const user = c.get('user') as User | undefined;
+  if (!user) return c.json(Fail('Not authenticated', 401), 401);
+
+  const { key, password } = (await c.req.json()) as { key: string; password: string };
+  if (!key || !password) return c.json(Fail('Missing key or password', 400), 400);
 
   // Verify ownership
   const img = await c.env.DB.prepare('SELECT user_login FROM images WHERE key = ?')
     .bind(key)
     .first<{ user_login: string }>();
 
-  if (!img) return c.json(Fail('Image not found'));
+  if (!img) return c.json(Fail('Image not found', 404), 404);
   if (img.user_login !== user.login && user.role !== 'admin') {
-    return c.json(Fail('Permission denied'), 403);
+    return c.json(Fail('Permission denied', 403), 403);
   }
 
   const hashHex = await hashPassword(password);
@@ -491,25 +726,51 @@ imageRoutes.post('/image/set-private', auth, async (c) => {
     .bind(hashHex, key)
     .run();
 
-  return c.json(Ok({ key, isPrivate: true }));
+  return c.json(Ok({ key, isPrivate: true }), 200);
 });
 
 // 4b: Remove private status
-imageRoutes.post('/image/remove-private', auth, async (c) => {
-  const user = c.get('user') as User | undefined;
-  if (!user) return c.json(Fail('Not authenticated'), 401);
+const removePrivateRoute = createRoute({
+  method: 'post',
+  path: '/image/remove-private',
+  operationId: 'post_image_remove_private',
+  tags: ['Images'],
+  summary: 'Remove image private status',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            key: z.string(),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ key: z.string(), isPrivate: z.boolean() }), 'Image set public'),
+    ...ApiErrorResponses,
+  },
+});
 
-  const { key } = await c.req.json<{ key: string }>();
-  if (!key) return c.json(Fail('Missing key'));
+imageRoutes.openapi(removePrivateRoute, async (c) => {
+  const user = c.get('user') as User | undefined;
+  if (!user) return c.json(Fail('Not authenticated', 401), 401);
+
+  const { key } = (await c.req.json()) as { key: string };
+  if (!key) return c.json(Fail('Missing key', 400), 400);
 
   // Verify ownership
   const img = await c.env.DB.prepare('SELECT user_login FROM images WHERE key = ?')
     .bind(key)
     .first<{ user_login: string }>();
 
-  if (!img) return c.json(Fail('Image not found'));
+  if (!img) return c.json(Fail('Image not found', 404), 404);
   if (img.user_login !== user.login && user.role !== 'admin') {
-    return c.json(Fail('Permission denied'), 403);
+    return c.json(Fail('Permission denied', 403), 403);
   }
 
   await c.env.DB.prepare(
@@ -518,13 +779,39 @@ imageRoutes.post('/image/remove-private', auth, async (c) => {
     .bind(key)
     .run();
 
-  return c.json(Ok({ key, isPrivate: false }));
+  return c.json(Ok({ key, isPrivate: false }), 200);
 });
 
 // 4c: Unlock private image with password
-imageRoutes.post('/image/unlock', async (c) => {
-  const { key, password } = await c.req.json<{ key: string; password: string }>();
-  if (!key || !password) return c.json(Fail('Missing key or password'));
+const unlockRoute = createRoute({
+  method: 'post',
+  path: '/image/unlock',
+  operationId: 'post_image_unlock',
+  tags: ['Images'],
+  summary: 'Unlock private image',
+  security: [],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            key: z.string(),
+            password: z.string(),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ token: z.string(), expiresAt: z.number() }), 'Unlock token'),
+    ...ApiErrorResponses,
+  },
+});
+
+imageRoutes.openapi(unlockRoute, async (c) => {
+  const { key, password } = (await c.req.json()) as { key: string; password: string };
+  if (!key || !password) return c.json(Fail('Missing key or password', 400), 400);
 
   const img = await c.env.DB.prepare(
     'SELECT private_password_hash FROM images WHERE key = ? AND is_private = 1',
@@ -533,13 +820,13 @@ imageRoutes.post('/image/unlock', async (c) => {
     .first<{ private_password_hash: string }>();
 
   if (!img?.private_password_hash) {
-    return c.json(Fail('Image not found or not private'), 404);
+    return c.json(Fail('Image not found or not private', 404), 404);
   }
 
   const inputHash = await hashPassword(password);
 
   if (inputHash !== img.private_password_hash) {
-    return c.json(Fail('Incorrect password'), 403);
+    return c.json(Fail('Incorrect password', 403), 403);
   }
 
   const unlockToken = crypto.randomUUID();
@@ -553,6 +840,7 @@ imageRoutes.post('/image/unlock', async (c) => {
       token: unlockToken,
       expiresAt,
     }),
+    200,
   );
 });
 
@@ -578,7 +866,69 @@ function isReservedPath(id: string): boolean {
   return RESERVED_PREFIXES.includes(firstSegment);
 }
 
-imageRoutes.get('/:id{.+}', async (c) => {
+const getImageRoute = createRoute({
+  method: 'get',
+  path: '/:id{.+}',
+  operationId: 'get_id',
+  tags: ['Images'],
+  summary: 'Get image binary by key',
+  security: [],
+  request: {
+    params: KeyParamSchema,
+    query: z.object({
+      unlock: z
+        .string()
+        .optional()
+        .openapi({ description: 'Unlock token for private image access' }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Image content',
+      content: {
+        'image/*': {
+          schema: z.any().openapi({ type: 'string', format: 'binary' }),
+        },
+      },
+    },
+    206: {
+      description: 'Partial image content',
+      content: {
+        'image/*': {
+          schema: z.any().openapi({ type: 'string', format: 'binary' }),
+        },
+      },
+    },
+    304: {
+      description: 'Not modified',
+    },
+    400: {
+      description: 'Bad request',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    403: {
+      description: 'Forbidden',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+    404: {
+      description: 'Not found',
+      content: {
+        'application/json': { schema: ErrorResponseSchema },
+        'text/plain': { schema: z.string() },
+      },
+    },
+    500: {
+      description: 'Internal server error',
+      content: { 'application/json': { schema: ErrorResponseSchema } },
+    },
+  },
+});
+
+imageRoutes.openapi(getImageRoute, async (c) => {
   const id = c.req.param('id');
 
   // 跳过系统保留路径，让其他路由处理
@@ -591,7 +941,7 @@ imageRoutes.get('/:id{.+}', async (c) => {
     .bind(id)
     .first<DbImage>();
   if (!img) {
-    return c.json(Fail('Image not found in DB'), 404);
+    return c.json(Fail('Image not found in DB', 404), 404);
   }
 
   // Check if image is private
@@ -622,7 +972,7 @@ imageRoutes.get('/:id{.+}', async (c) => {
       const stored = await c.env.XK.get(`unlock:${unlockToken}`);
       if (stored) {
         try {
-          const data = JSON.parse(stored);
+          const data = JSON.parse(stored) as { key: string; expires_at: number };
           if (data.key === id && data.expires_at > Date.now()) {
             isValidUnlock = true;
           }
@@ -633,7 +983,7 @@ imageRoutes.get('/:id{.+}', async (c) => {
     }
 
     if (!isOwner && !isValidUnlock) {
-      return c.json(Fail('Image is private'), 403);
+      return c.json(Fail('Image is private', 403), 403);
     }
   }
 
@@ -642,7 +992,7 @@ imageRoutes.get('/:id{.+}', async (c) => {
 
   const object = await provider.get(id, { range });
   if (object == null) {
-    return c.json(Fail('object not found in storage'), 404);
+    return c.json(Fail('object not found in storage', 404), 404);
   }
 
   // Check for expiration
@@ -650,7 +1000,7 @@ imageRoutes.get('/:id{.+}', async (c) => {
     const expiresAt = new Date(img.expires_at).getTime();
     if (!Number.isNaN(expiresAt) && Date.now() > expiresAt) {
       c.executionCtx.waitUntil(deleteImageFromDb(c, id));
-      return c.json(Fail('Image expired'), 404);
+      return c.json(Fail('Image expired', 404), 404);
     }
   }
 

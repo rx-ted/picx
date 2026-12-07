@@ -41,19 +41,30 @@ npx wrangler d1 execute picx-db --file=./migrations/0001_init.sql
 
 ## 5. 本地开发配置
 
-创建 `wrangler.toml` 文件用于本地开发：
+项目根目录提供 `wrangler.jsonc` 作为模板配置（可提交）。
 
-```toml
-name = "roim-picx"
-compatibility_date = "2024-01-01"
+本地/生产环境请基于模板创建对应配置文件（不提交）：
 
-[[d1_databases]]
-binding = "DB"
-database_name = "picx-db"
-database_id = "your-database-id"  # 替换为实际的 database_id
+- `wrangler.local.jsonc`：本地开发
+- `wrangler.prod.jsonc`：生产/部署相关环境
 
-[vars]
-ADMIN_USERS = "your-github-username"
+示例（JSONC）：
+
+```jsonc
+{
+  "name": "roim-picx",
+  "compatibility_date": "2024-01-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "picx-db",
+      "database_id": "your-database-id"
+    }
+  ],
+  "vars": {
+    "ADMIN_USERS": "your-github-username"
+  }
+}
 ```
 
 ## 6. 权限说明

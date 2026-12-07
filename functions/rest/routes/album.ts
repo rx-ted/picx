@@ -1,8 +1,10 @@
-import { Hono } from 'hono';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { Ok, Fail } from '../type';
 import { auth, type AppEnv } from '../middleware/auth';
+import { ApiErrorResponses, okJson } from '../schemas/response';
+import { AlbumSchema, AlbumImageSchema } from '../schemas/models';
 
-const albumRoutes = new Hono<AppEnv>();
+const albumRoutes = new OpenAPIHono<AppEnv>();
 
 // Helper for generic SQL results
 interface DbAlbum {
@@ -16,12 +18,94 @@ interface DbAlbum {
   updated_at: number;
 }
 
+const AlbumIdParamSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .openapi({ param: { name: 'id', in: 'path' }, description: 'Album ID' }),
+});
+
+const AlbumTokenParamSchema = z.object({
+  token: z
+    .string()
+    .min(1)
+    .openapi({ param: { name: 'token', in: 'path' }, description: 'Album share token' }),
+});
+
+const CreateAlbumBodySchema = z
+  .object({
+    name: z.string().min(1),
+    description: z.string().optional(),
+    coverImage: z.string().optional(),
+    enableRandomImage: z.boolean().optional(),
+  })
+  .passthrough();
+
+const UpdateAlbumBodySchema = z
+  .object({
+    name: z.string(),
+    description: z.string().optional(),
+    coverImage: z.string().optional(),
+    enableRandomImage: z.boolean().optional(),
+  })
+  .passthrough();
+
+const AddImagesBodySchema = z.object({
+  images: z.array(
+    z.object({
+      key: z.string(),
+      url: z.string(),
+    }),
+  ),
+});
+
+const RemoveImagesBodySchema = z.object({
+  keys: z.array(z.string()),
+});
+
+const SetCoverBodySchema = z.object({
+  coverImage: z.string().min(1),
+});
+
+const ShareAlbumBodySchema = z
+  .object({
+    password: z.string().optional(),
+    expireAt: z.number().optional(),
+    maxViews: z.number().int().optional(),
+  })
+  .passthrough();
+
+const VerifyAlbumShareBodySchema = z
+  .object({
+    password: z.string().optional(),
+  })
+  .passthrough();
+
 // === Management Endpoints ===
 
+const listAlbumsRoute = createRoute({
+  method: 'get',
+  path: '/albums',
+  operationId: 'get_albums',
+  tags: ['Album'],
+  summary: 'List albums',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    query: z.object({
+      keyword: z.string().optional(),
+    }),
+  },
+  responses: {
+    ...okJson(z.array(AlbumSchema), 'Album list'),
+    ...ApiErrorResponses,
+  },
+});
+
 // List albums
-albumRoutes.get('/albums', auth, async (c) => {
+albumRoutes.openapi(listAlbumsRoute, async (c) => {
   const user = c.get('user');
-  if (!user) return c.json(Fail('未登录'), 401);
+  if (!user) return c.json(Fail('未登录', 401), 401);
 
   const keyword = c.req.query('keyword');
 
@@ -78,17 +162,41 @@ albumRoutes.get('/albums', auth, async (c) => {
       }),
     );
 
-    return c.json(Ok(albums));
+    return c.json(Ok(albums), 200);
   } catch (e) {
     console.error('List albums error:', e);
-    return c.json(Fail('获取相册列表失败'));
+    return c.json(Fail('获取相册列表失败', 500), 500);
   }
 });
 
+const createAlbumRoute = createRoute({
+  method: 'post',
+  path: '/albums',
+  operationId: 'post_albums',
+  tags: ['Album'],
+  summary: 'Create album',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: CreateAlbumBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(AlbumSchema, 'Created album'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Create album
-albumRoutes.post('/albums', auth, async (c) => {
+albumRoutes.openapi(createAlbumRoute, async (c) => {
   const user = c.get('user');
-  if (!user) return c.json(Fail('未登录'), 401);
+  if (!user) return c.json(Fail('未登录', 401), 401);
 
   const { name, description, coverImage, enableRandomImage } = await c.req.json<{
     name: string;
@@ -97,7 +205,7 @@ albumRoutes.post('/albums', auth, async (c) => {
     enableRandomImage?: boolean;
   }>();
 
-  if (!name) return c.json(Fail('相册名称不能为空'));
+  if (!name) return c.json(Fail('相册名称不能为空', 400), 400);
 
   const now = Date.now();
   try {
@@ -127,15 +235,41 @@ albumRoutes.post('/albums', auth, async (c) => {
         updatedAt: now,
         imageCount: 0,
       }),
+      200,
     );
   } catch (e) {
     console.error('Create album error:', e);
-    return c.json(Fail('创建相册失败'));
+    return c.json(Fail('创建相册失败', 500), 500);
   }
 });
 
+const updateAlbumRoute = createRoute({
+  method: 'put',
+  path: '/albums/{id}',
+  operationId: 'put_albums_id',
+  tags: ['Album'],
+  summary: 'Update album',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: AlbumIdParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: UpdateAlbumBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(AlbumSchema, 'Updated album'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Update album
-albumRoutes.put('/albums/:id', auth, async (c) => {
+albumRoutes.openapi(updateAlbumRoute, async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const { name, description, coverImage, enableRandomImage } = await c.req.json<{
@@ -150,7 +284,7 @@ albumRoutes.put('/albums/:id', auth, async (c) => {
     const album = await c.env.DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
       .bind(id, user!.id)
       .first();
-    if (!album) return c.json(Fail('相册不存在或无权限'));
+    if (!album) return c.json(Fail('相册不存在或无权限', 404), 404);
 
     const now = Date.now();
     await c.env.DB.prepare(
@@ -168,14 +302,32 @@ albumRoutes.put('/albums/:id', auth, async (c) => {
         enableRandomImage: !!enableRandomImage,
         updatedAt: now,
       }),
+      200,
     );
   } catch {
-    return c.json(Fail('更新相册失败'));
+    return c.json(Fail('更新相册失败', 500), 500);
   }
 });
 
+const deleteAlbumRoute = createRoute({
+  method: 'delete',
+  path: '/albums/{id}',
+  operationId: 'delete_albums_id',
+  tags: ['Album'],
+  summary: 'Delete album',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: AlbumIdParamSchema,
+  },
+  responses: {
+    ...okJson(z.object({ success: z.boolean().optional() }).passthrough(), 'Delete result'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Delete album
-albumRoutes.delete('/albums/:id', auth, async (c) => {
+albumRoutes.openapi(deleteAlbumRoute, async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
 
@@ -184,17 +336,43 @@ albumRoutes.delete('/albums/:id', auth, async (c) => {
       .bind(id, user!.id)
       .run();
 
-    if (result.meta.changes === 0) return c.json(Fail('相册不存在或无权限'));
+    if (result.meta.changes === 0) return c.json(Fail('相册不存在或无权限', 404), 404);
 
-    return c.json(Ok('删除成功'));
+    return c.json(Ok('删除成功'), 200);
   } catch (e) {
     console.error('Delete album error:', e);
-    return c.json(Fail('删除相册失败'));
+    return c.json(Fail('删除相册失败', 500), 500);
   }
 });
 
+const getAlbumRoute = createRoute({
+  method: 'get',
+  path: '/albums/{id}',
+  operationId: 'get_albums_id',
+  tags: ['Album'],
+  summary: 'Get album details and images',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: AlbumIdParamSchema,
+    query: z.object({
+      page: z.string().optional(),
+      limit: z.string().optional(),
+    }),
+  },
+  responses: {
+    ...okJson(
+      z
+        .object({ album: AlbumSchema, images: z.array(AlbumImageSchema), total: z.number() })
+        .passthrough(),
+      'Album details',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
 // Get album details and images
-albumRoutes.get('/albums/:id', auth, async (c) => {
+albumRoutes.openapi(getAlbumRoute, async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const page = parseInt(c.req.query('page') || '1', 10);
@@ -206,7 +384,7 @@ albumRoutes.get('/albums/:id', auth, async (c) => {
       .bind(id, user!.id)
       .first<DbAlbum>();
 
-    if (!album) return c.json(Fail('相册不存在或无权限'), 404);
+    if (!album) return c.json(Fail('相册不存在或无权限', 404), 404);
 
     const [images, countResult] = await Promise.all([
       c.env.DB.prepare(
@@ -228,15 +406,32 @@ albumRoutes.get('/albums/:id', auth, async (c) => {
         images: images.results || [],
         total: countResult?.count || 0,
       }),
+      200,
     );
   } catch (e) {
     console.error('Get album detail error:', e);
-    return c.json(Fail('获取相册详情失败'));
+    return c.json(Fail('获取相册详情失败', 500), 500);
   }
 });
 
+const getRandomAlbumImageRoute = createRoute({
+  method: 'get',
+  path: '/albums/{id}/random',
+  operationId: 'get_albums_id_random',
+  tags: ['Album'],
+  summary: 'Get random image from album',
+  security: [],
+  request: {
+    params: AlbumIdParamSchema,
+  },
+  responses: {
+    ...okJson(z.string(), 'Random image URL'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Get random image from album
-albumRoutes.get('/albums/:id/random', async (c) => {
+albumRoutes.openapi(getRandomAlbumImageRoute, async (c) => {
   const id = c.req.param('id');
 
   try {
@@ -244,8 +439,8 @@ albumRoutes.get('/albums/:id/random', async (c) => {
       .bind(id)
       .first<DbAlbum>();
 
-    if (!album) return c.json(Fail('相册不存在'), 404);
-    if (!album.enable_random_image) return c.json(Fail('该相册未开启随机图片功能'), 403);
+    if (!album) return c.json(Fail('相册不存在', 404), 404);
+    if (!album.enable_random_image) return c.json(Fail('该相册未开启随机图片功能', 403), 403);
 
     const randomImage = await c.env.DB.prepare(
       'SELECT image_url FROM album_images WHERE album_id = ? ORDER BY RANDOM() LIMIT 1',
@@ -254,29 +449,54 @@ albumRoutes.get('/albums/:id/random', async (c) => {
       .first<{ image_url: string }>();
 
     if (!randomImage?.image_url) {
-      return c.json(Fail('相册中没有图片'), 404);
+      return c.json(Fail('相册中没有图片', 404), 404);
     }
 
-    return c.json(Ok(randomImage.image_url));
+    return c.json(Ok(randomImage.image_url), 200);
   } catch (e) {
     console.error('Get random album image error:', e);
-    return c.json(Fail('获取随机图片失败'));
+    return c.json(Fail('获取随机图片失败', 500), 500);
   }
 });
 
+const addImagesToAlbumRoute = createRoute({
+  method: 'post',
+  path: '/albums/{id}/add',
+  operationId: 'post_albums_id_add',
+  tags: ['Album'],
+  summary: 'Add images to album',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: AlbumIdParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: AddImagesBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ added: z.number().optional() }).passthrough(), 'Add images result'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Add images to album
-albumRoutes.post('/albums/:id/add', auth, async (c) => {
+albumRoutes.openapi(addImagesToAlbumRoute, async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const { images } = await c.req.json<{ images: { key: string; url: string }[] }>();
 
-  if (!images || images.length === 0) return c.json(Fail('未选择图片'));
+  if (!images || images.length === 0) return c.json(Fail('未选择图片', 400), 400);
 
   try {
     const album = await c.env.DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
       .bind(id, user!.id)
       .first();
-    if (!album) return c.json(Fail('相册不存在或无权限'));
+    if (!album) return c.json(Fail('相册不存在或无权限', 404), 404);
 
     const now = Date.now();
     const stmt = c.env.DB.prepare(
@@ -289,26 +509,51 @@ albumRoutes.post('/albums/:id/add', auth, async (c) => {
     // Update album updated_at
     await c.env.DB.prepare('UPDATE albums SET updated_at = ? WHERE id = ?').bind(now, id).run();
 
-    return c.json(Ok('添加成功'));
+    return c.json(Ok('添加成功'), 200);
   } catch (e) {
     console.error('Add images error:', e);
-    return c.json(Fail('添加图片失败'));
+    return c.json(Fail('添加图片失败', 500), 500);
   }
 });
 
+const removeImagesFromAlbumRoute = createRoute({
+  method: 'post',
+  path: '/albums/{id}/remove',
+  operationId: 'post_albums_id_remove',
+  tags: ['Album'],
+  summary: 'Remove images from album',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: AlbumIdParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: RemoveImagesBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ removed: z.number().optional() }).passthrough(), 'Remove images result'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Remove images from album
-albumRoutes.post('/albums/:id/remove', auth, async (c) => {
+albumRoutes.openapi(removeImagesFromAlbumRoute, async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const { keys } = await c.req.json<{ keys: string[] }>();
 
-  if (!keys || keys.length === 0) return c.json(Fail('未选择图片'));
+  if (!keys || keys.length === 0) return c.json(Fail('未选择图片', 400), 400);
 
   try {
     const album = await c.env.DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
       .bind(id, user!.id)
       .first();
-    if (!album) return c.json(Fail('相册不存在或无权限'));
+    if (!album) return c.json(Fail('相册不存在或无权限', 404), 404);
 
     // Construct generic placeholder (?, ?, ...)
     const placeholders = keys.map(() => '?').join(',');
@@ -318,20 +563,45 @@ albumRoutes.post('/albums/:id/remove', auth, async (c) => {
       .bind(id, ...keys)
       .run();
 
-    return c.json(Ok('移除成功'));
+    return c.json(Ok('移除成功'), 200);
   } catch (e) {
     console.error('Remove images error:', e);
-    return c.json(Fail('移除图片失败'));
+    return c.json(Fail('移除图片失败', 500), 500);
   }
 });
 
+const setAlbumCoverRoute = createRoute({
+  method: 'post',
+  path: '/albums/{id}/cover',
+  operationId: 'post_albums_id_cover',
+  tags: ['Album'],
+  summary: 'Set album cover',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: AlbumIdParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: SetCoverBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ success: z.boolean().optional() }).passthrough(), 'Set cover result'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Set cover
-albumRoutes.post('/albums/:id/cover', auth, async (c) => {
+albumRoutes.openapi(setAlbumCoverRoute, async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const { coverImage } = await c.req.json<{ coverImage: string }>();
 
-  if (!coverImage) return c.json(Fail('图片URL不能为空'));
+  if (!coverImage) return c.json(Fail('图片URL不能为空', 400), 400);
 
   try {
     const result = await c.env.DB.prepare(
@@ -340,11 +610,11 @@ albumRoutes.post('/albums/:id/cover', auth, async (c) => {
       .bind(coverImage, Date.now(), id, user!.id)
       .run();
 
-    if (result.meta.changes === 0) return c.json(Fail('相册不存在或无权限'));
+    if (result.meta.changes === 0) return c.json(Fail('相册不存在或无权限', 404), 404);
 
-    return c.json(Ok('设置封面成功'));
+    return c.json(Ok('设置封面成功'), 200);
   } catch {
-    return c.json(Fail('设置封面失败'));
+    return c.json(Fail('设置封面失败', 500), 500);
   }
 });
 
@@ -367,8 +637,36 @@ function generateShareId(): string {
   return result;
 }
 
+const shareAlbumRoute = createRoute({
+  method: 'post',
+  path: '/albums/{id}/share',
+  operationId: 'post_albums_id_share',
+  tags: ['Album'],
+  summary: 'Share album',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: AlbumIdParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: ShareAlbumBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(
+      z.object({ id: z.string(), url: z.string() }).passthrough(),
+      'Album share created/updated',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
 // Share album
-albumRoutes.post('/albums/:id/share', auth, async (c) => {
+albumRoutes.openapi(shareAlbumRoute, async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const { password, expireAt, maxViews } = await c.req.json<{
@@ -382,7 +680,7 @@ albumRoutes.post('/albums/:id/share', auth, async (c) => {
     const album = await c.env.DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
       .bind(id, user!.id)
       .first();
-    if (!album) return c.json(Fail('相册不存在'));
+    if (!album) return c.json(Fail('相册不存在', 404), 404);
 
     // Check for existing share
     const existingShare = await c.env.DB.prepare('SELECT id FROM album_shares WHERE album_id = ?')
@@ -453,15 +751,45 @@ albumRoutes.post('/albums/:id/share', auth, async (c) => {
         expireAt,
         maxViews,
       }),
+      200,
     );
   } catch (e) {
     console.error('Share album error:', e);
-    return c.json(Fail('创建分享失败'));
+    return c.json(Fail('创建分享失败', 500), 500);
   }
 });
 
+const getAlbumShareInfoRoute = createRoute({
+  method: 'get',
+  path: '/share/album/{token}',
+  operationId: 'get_share_album_token',
+  tags: ['Album'],
+  summary: 'Get album share info (public)',
+  security: [],
+  request: {
+    params: AlbumTokenParamSchema,
+  },
+  responses: {
+    ...okJson(
+      z
+        .object({
+          id: z.string(),
+          albumName: z.string().optional(),
+          description: z.string().nullable().optional(),
+          coverImage: z.string().nullable().optional(),
+          hasPassword: z.boolean(),
+          ownerName: z.string().optional(),
+          createdAt: z.number().optional(),
+        })
+        .passthrough(),
+      'Album share info',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
 // Public: Get share info (metadata only)
-albumRoutes.get('/share/album/:token', async (c) => {
+albumRoutes.openapi(getAlbumShareInfoRoute, async (c) => {
   const token = c.req.param('token');
 
   try {
@@ -474,16 +802,16 @@ albumRoutes.get('/share/album/:token', async (c) => {
       .bind(token)
       .first<any>();
 
-    if (!share) return c.json(Fail('分享不存在'), 404);
+    if (!share) return c.json(Fail('分享不存在', 404), 404);
 
     // Check expiry
     if (share.expires_at) {
       const expireTime = new Date(share.expires_at).getTime();
-      if (Date.now() > expireTime) return c.json(Fail('分享已过期'), 200);
+      if (Date.now() > expireTime) return c.json(Fail('分享已过期', 410), 410);
     }
     // Check views
     if (share.max_views && share.current_views >= share.max_views) {
-      return c.json(Fail('分享已达到最大访问次数'), 200);
+      return c.json(Fail('分享已达到最大访问次数', 403), 403);
     }
 
     return c.json(
@@ -496,14 +824,39 @@ albumRoutes.get('/share/album/:token', async (c) => {
         ownerName: share.user_login, // Or use a display name if available?
         createdAt: share.created_at,
       }),
+      200,
     );
   } catch {
-    return c.json(Fail('获取分享信息失败'));
+    return c.json(Fail('获取分享信息失败', 500), 500);
   }
 });
 
+const verifyAlbumShareRoute = createRoute({
+  method: 'post',
+  path: '/share/album/{token}/verify',
+  operationId: 'post_share_album_token_verify',
+  tags: ['Album'],
+  summary: 'Verify album share password and get content (public)',
+  security: [],
+  request: {
+    params: AlbumTokenParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: VerifyAlbumShareBodySchema,
+        },
+      },
+      required: false,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ images: z.array(AlbumImageSchema) }).passthrough(), 'Album share content'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Public: Verify and Get Content
-albumRoutes.post('/share/album/:token/verify', async (c) => {
+albumRoutes.openapi(verifyAlbumShareRoute, async (c) => {
   const token = c.req.param('token');
   const { password } = await c.req.json<{ password?: string }>();
 
@@ -512,21 +865,21 @@ albumRoutes.post('/share/album/:token/verify', async (c) => {
       .bind(token)
       .first<any>();
 
-    if (!share) return c.json(Fail('分享不存在'), 404);
+    if (!share) return c.json(Fail('分享不存在', 404), 404);
 
     // Check validations again
     if (share.expires_at && Date.now() > new Date(share.expires_at).getTime()) {
-      return c.json(Fail('分享已过期'), 200);
+      return c.json(Fail('分享已过期', 410), 410);
     }
     if (share.max_views && share.current_views >= share.max_views) {
-      return c.json(Fail('分享访问次数已达上限'), 200);
+      return c.json(Fail('分享访问次数已达上限', 403), 403);
     }
 
     // Verify password
     if (share.password_hash) {
-      if (!password) return c.json(Fail('请输入密码'), 200);
+      if (!password) return c.json(Fail('请输入密码', 401), 401);
       const inputHash = await hashPassword(password);
-      if (inputHash !== share.password_hash) return c.json(Fail('密码错误'), 200);
+      if (inputHash !== share.password_hash) return c.json(Fail('密码错误', 401), 401);
     }
 
     // Increment views
@@ -546,10 +899,11 @@ albumRoutes.post('/share/album/:token/verify', async (c) => {
       Ok({
         images: images.results,
       }),
+      200,
     );
   } catch (e) {
     console.error('Verify album share error:', e);
-    return c.json(Fail('验证失败'));
+    return c.json(Fail('验证失败', 500), 500);
   }
 });
 

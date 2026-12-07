@@ -1,7 +1,8 @@
-import { Hono } from 'hono';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { Ok, Fail, type DbShare } from '../type';
 import { auth, type AppEnv } from '../middleware/auth';
 import { getProviderByType } from '../storage';
+import { ApiErrorResponses, okJson } from '../schemas/response';
 
 // Sync the response format with previous KV implementation for compatibility
 interface ShareResponse {
@@ -26,7 +27,7 @@ interface CreateShareRequest {
   maxViews?: number;
 }
 
-const shareRoutes = new Hono<AppEnv>();
+const shareRoutes = new OpenAPIHono<AppEnv>();
 
 // Simple MD5 hash for password (using SubtleCrypto)
 async function hashPassword(password: string): Promise<string> {
@@ -47,13 +48,96 @@ function generateShareId(): string {
   return result;
 }
 
+const ShareIdParamSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .openapi({ param: { name: 'id', in: 'path' }, description: 'Share ID' }),
+});
+
+const CreateShareBodySchema = z.object({
+  imageKey: z.string().min(1),
+  imageUrl: z.string().min(1),
+  password: z.string().optional(),
+  expireAt: z.number().optional(),
+  maxViews: z.number().int().optional(),
+});
+
+const CreateShareResponseSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  hasPassword: z.boolean(),
+  expireAt: z.number().optional(),
+  maxViews: z.number().int().optional(),
+});
+
+const ShareListItemSchema = z
+  .object({
+    id: z.string(),
+    imageKey: z.string(),
+    imageUrl: z.string(),
+    hasPassword: z.boolean(),
+    expireAt: z.number().optional(),
+    maxViews: z.number().int().optional(),
+    views: z.number().int(),
+    createdAt: z.number(),
+    isExpired: z.boolean(),
+    isMaxedOut: z.boolean(),
+    url: z.string(),
+  })
+  .passthrough();
+
+const ShareInfoSchema = z.object({
+  id: z.string(),
+  hasPassword: z.boolean(),
+  expireAt: z.number().optional(),
+  maxViews: z.number().int().nullable().optional(),
+  views: z.number().int(),
+  createdAt: z.number(),
+});
+
+const VerifyShareBodySchema = z.object({
+  password: z.string().optional(),
+});
+
+const VerifyShareResponseSchema = z.object({
+  imageUrl: z.string(),
+  imageKey: z.string(),
+  views: z.number().int(),
+  maxViews: z.number().int().nullable().optional(),
+});
+
+const createShareRoute = createRoute({
+  method: 'post',
+  path: '/share',
+  operationId: 'post_share',
+  tags: ['Share'],
+  summary: 'Create share link',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: CreateShareBodySchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(CreateShareResponseSchema, 'Share created'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Create share link
-shareRoutes.post('/share', auth, async (c) => {
+shareRoutes.openapi(createShareRoute, async (c) => {
   try {
-    const data = await c.req.json<CreateShareRequest>();
+    const data = (await c.req.json()) as CreateShareRequest;
 
     if (!data.imageKey || !data.imageUrl) {
-      return c.json(Fail('缺少必要参数'));
+      return c.json(Fail('缺少必要参数', 400), 400);
     }
 
     // Verify image exists in DB (multi-storage)
@@ -64,21 +148,21 @@ shareRoutes.post('/share', auth, async (c) => {
       .first<{ key: string; storage_type?: 'R2' | 'HF'; expires_at?: string | null }>();
 
     if (!img) {
-      return c.json(Fail('图片不存在'));
+      return c.json(Fail('图片不存在', 404), 404);
     }
 
     // Check expiration if set
     if (img.expires_at) {
       const expiresAt = new Date(img.expires_at).getTime();
       if (!Number.isNaN(expiresAt) && Date.now() > expiresAt) {
-        return c.json(Fail('图片已过期'));
+        return c.json(Fail('图片已过期', 400), 400);
       }
     }
 
     const provider = getProviderByType(c, img.storage_type || 'R2');
     const object = await provider.head(img.key);
     if (!object) {
-      return c.json(Fail('图片不存在或已被删除'));
+      return c.json(Fail('图片不存在或已被删除', 404), 404);
     }
 
     const shareId = generateShareId();
@@ -130,18 +214,33 @@ shareRoutes.post('/share', auth, async (c) => {
         expireAt: data.expireAt,
         maxViews: data.maxViews,
       }),
+      200,
     );
   } catch (e) {
     console.error('Create share error:', e);
-    return c.json(Fail(`创建分享失败: ${(e as Error).message}`));
+    return c.json(Fail(`创建分享失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
+const listMySharesRoute = createRoute({
+  method: 'get',
+  path: '/share/my',
+  operationId: 'get_share_my',
+  tags: ['Share'],
+  summary: 'List my shares',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  responses: {
+    ...okJson(z.array(ShareListItemSchema), 'My share list'),
+    ...ApiErrorResponses,
+  },
+});
+
 // List my shares
-shareRoutes.get('/share/my', auth, async (c) => {
+shareRoutes.openapi(listMySharesRoute, async (c) => {
   const user = c.get('user');
   if (!user) {
-    return c.json(Fail('未登录'), 401);
+    return c.json(Fail('未登录', 401), 401);
   }
 
   try {
@@ -182,15 +281,31 @@ shareRoutes.get('/share/my', auth, async (c) => {
       }),
     );
 
-    return c.json(Ok(myShares));
+    return c.json(Ok(myShares), 200);
   } catch (e) {
     console.error('List my shares error:', e);
-    return c.json(Fail(`获取分享列表失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取分享列表失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
+const getShareRoute = createRoute({
+  method: 'get',
+  path: '/share/{id}',
+  operationId: 'get_share_id',
+  tags: ['Share'],
+  summary: 'Get share info',
+  security: [],
+  request: {
+    params: ShareIdParamSchema,
+  },
+  responses: {
+    ...okJson(ShareInfoSchema, 'Share info'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Get share info (public, for share page)
-shareRoutes.get('/share/:id', async (c) => {
+shareRoutes.openapi(getShareRoute, async (c) => {
   const shareId = c.req.param('id');
 
   const record = await c.env.DB.prepare('SELECT * FROM shares WHERE id = ?')
@@ -198,7 +313,7 @@ shareRoutes.get('/share/:id', async (c) => {
     .first<DbShare>();
 
   if (!record) {
-    return c.json(Fail('分享链接不存在或已过期'), 404);
+    return c.json(Fail('分享链接不存在或已过期', 404), 404);
   }
 
   const expireAt = record.expires_at ? new Date(record.expires_at).getTime() : undefined;
@@ -206,12 +321,12 @@ shareRoutes.get('/share/:id', async (c) => {
   // Check expiration
   if (expireAt && Date.now() > expireAt) {
     await c.env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
-    return c.json(Fail('分享链接已过期'), 200);
+    return c.json(Fail('分享链接已过期', 410), 410);
   }
 
   // Check view limit
   if (record.max_views && record.current_views >= record.max_views) {
-    return c.json(Fail('分享链接已达到最大查看次数'), 200);
+    return c.json(Fail('分享链接已达到最大查看次数', 403), 403);
   }
 
   return c.json(
@@ -223,20 +338,45 @@ shareRoutes.get('/share/:id', async (c) => {
       views: record.current_views,
       createdAt: new Date(record.created_at).getTime(),
     }),
+    200,
   );
 });
 
+const verifyShareRoute = createRoute({
+  method: 'post',
+  path: '/share/{id}/verify',
+  operationId: 'post_share_id_verify',
+  tags: ['Share'],
+  summary: 'Verify share password and get image',
+  security: [],
+  request: {
+    params: ShareIdParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: VerifyShareBodySchema,
+        },
+      },
+      required: false,
+    },
+  },
+  responses: {
+    ...okJson(VerifyShareResponseSchema, 'Share image info'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Verify password and get image
-shareRoutes.post('/share/:id/verify', async (c) => {
+shareRoutes.openapi(verifyShareRoute, async (c) => {
   const shareId = c.req.param('id');
-  const { password } = await c.req.json<{ password?: string }>();
+  const { password } = (await c.req.json()) as { password?: string };
 
   const record = await c.env.DB.prepare('SELECT * FROM shares WHERE id = ?')
     .bind(shareId)
     .first<DbShare>();
 
   if (!record) {
-    return c.json(Fail('分享链接不存在或已过期'), 404);
+    return c.json(Fail('分享链接不存在或已过期', 404), 404);
   }
 
   const expireAt = record.expires_at ? new Date(record.expires_at).getTime() : undefined;
@@ -244,22 +384,22 @@ shareRoutes.post('/share/:id/verify', async (c) => {
   // Check expiration
   if (expireAt && Date.now() > expireAt) {
     await c.env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
-    return c.json(Fail('分享链接已过期'), 200);
+    return c.json(Fail('分享链接已过期', 410), 410);
   }
 
   // Check view limit
   if (record.max_views && record.current_views >= record.max_views) {
-    return c.json(Fail('分享链接已达到最大查看次数'), 200);
+    return c.json(Fail('分享链接已达到最大查看次数', 403), 403);
   }
 
   // Verify password if required
   if (record.password_hash) {
     if (!password) {
-      return c.json(Fail('需要输入密码'), 200);
+      return c.json(Fail('需要输入密码', 401), 401);
     }
     const hashedInput = await hashPassword(password);
     if (hashedInput !== record.password_hash) {
-      return c.json(Fail('密码错误'), 200);
+      return c.json(Fail('密码错误', 401), 401);
     }
   }
 
@@ -281,17 +421,35 @@ shareRoutes.post('/share/:id/verify', async (c) => {
       views: record.current_views + 1,
       maxViews: record.max_views,
     }),
+    200,
   );
 });
 
+const deleteShareRoute = createRoute({
+  method: 'delete',
+  path: '/share/{id}',
+  operationId: 'delete_share_id',
+  tags: ['Share'],
+  summary: 'Delete share link',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  middleware: [auth] as const,
+  request: {
+    params: ShareIdParamSchema,
+  },
+  responses: {
+    ...okJson(z.string(), 'Share deleted'),
+    ...ApiErrorResponses,
+  },
+});
+
 // Delete share link
-shareRoutes.delete('/share/:id', auth, async (c) => {
+shareRoutes.openapi(deleteShareRoute, async (c) => {
   const shareId = c.req.param('id');
 
   const result = await c.env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
 
   if (result.meta.changes === 0) {
-    return c.json(Fail('分享链接不存在'), 200);
+    return c.json(Fail('分享链接不存在', 404), 404);
   }
 
   // 记录删除分享审计日志
@@ -308,7 +466,7 @@ shareRoutes.delete('/share/:id', auth, async (c) => {
     );
   }
 
-  return c.json(Ok('分享链接已删除'));
+  return c.json(Ok('分享链接已删除'), 200);
 });
 
 export default shareRoutes;

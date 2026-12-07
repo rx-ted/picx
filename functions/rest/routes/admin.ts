@@ -1,10 +1,163 @@
-import { Hono } from 'hono';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { Ok, Fail, FailCode } from '../type';
 import StatusCode from '../type';
 import type { User, DbUser, UserStats } from '../type';
 import { auth, type AppEnv, adminAuth } from '../middleware/auth';
+import { ApiErrorResponses, okJson } from '../schemas/response';
 
-const adminRoutes = new Hono<AppEnv>();
+const adminRoutes = new OpenAPIHono<AppEnv>();
+
+const AdminSecurity = [{ BearerAuth: [] }, { AdminTokenAuth: [] }];
+
+const UserSchema = z
+  .object({
+    id: z.number(),
+    githubId: z.number().nullable().optional(),
+    login: z.string(),
+    name: z.string().nullable().optional(),
+    avatarUrl: z.string().nullable().optional(),
+    role: z.string().optional(),
+    canViewAll: z.boolean().optional(),
+    storageQuota: z.number().nullable().optional(),
+    storageUsed: z.number().nullable().optional(),
+    uploadCount: z.number().nullable().optional(),
+    createdAt: z.string().nullable().optional(),
+    lastLoginAt: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+const StatsSchema = z.object({
+  userCount: z.number(),
+  imageCount: z.number(),
+  totalSize: z.number(),
+  recentUploads: z.number(),
+});
+
+const UserStatsSchema = z.object({
+  totalImages: z.number(),
+  totalSize: z.number(),
+  totalViews: z.number(),
+  recentUploads: z.number(),
+});
+
+const AuditLogSchema = z
+  .object({
+    id: z.number(),
+    user_id: z.number().nullable().optional(),
+    user_login: z.string().nullable().optional(),
+    action: z.string(),
+    target_key: z.string().nullable().optional(),
+    details: z.string().nullable().optional(),
+    created_at: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+const CountryCountSchema = z
+  .object({
+    country: z.string().nullable(),
+    count: z.number(),
+  })
+  .passthrough();
+
+const RefererCountSchema = z
+  .object({
+    referer: z.string().nullable(),
+    count: z.number(),
+  })
+  .passthrough();
+
+const DailyCountSchema = z
+  .object({
+    date: z.string().nullable(),
+    count: z.number(),
+  })
+  .passthrough();
+
+const TopImageSchema = z
+  .object({
+    key: z.string(),
+    original_name: z.string().nullable().optional(),
+    user_login: z.string().nullable().optional(),
+    size: z.number().nullable().optional(),
+    view_count: z.number().nullable().optional(),
+    recent_views: z.number(),
+  })
+  .passthrough();
+
+const ImageRowSchema = z
+  .object({
+    id: z.number().optional(),
+    key: z.string(),
+    user_id: z.number().nullable().optional(),
+    user_login: z.string().nullable().optional(),
+    original_name: z.string().nullable().optional(),
+    size: z.number().nullable().optional(),
+    mime_type: z.string().nullable().optional(),
+    folder: z.string().nullable().optional(),
+    view_count: z.number().nullable().optional(),
+    created_at: z.string().nullable().optional(),
+    expires_at: z.string().nullable().optional(),
+    upload_id: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+const ImageAccessSchema = z
+  .object({
+    accessed_at: z.string().nullable().optional(),
+    referer: z.string().nullable().optional(),
+    country: z.string().nullable().optional(),
+    city: z.string().nullable().optional(),
+    user_agent: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+const UserTopImageSchema = z
+  .object({
+    key: z.string(),
+    original_name: z.string().nullable().optional(),
+    view_count: z.number().nullable().optional(),
+  })
+  .passthrough();
+
+const MeSchema = z
+  .object({
+    isAdmin: z.boolean().optional(),
+    id: z.number().optional(),
+    login: z.string().optional(),
+    name: z.string().nullable().optional(),
+    avatarUrl: z.string().nullable().optional(),
+    role: z.string().optional(),
+    canViewAll: z.boolean().optional(),
+    storageQuota: z.number().nullable().optional(),
+    storageUsed: z.number().nullable().optional(),
+    uploadCount: z.number().nullable().optional(),
+  })
+  .passthrough();
+
+const SyncDetailSchema = z
+  .object({
+    key: z.string(),
+    status: z.string().optional(),
+    error: z.string().optional(),
+  })
+  .passthrough();
+
+const SyncR2ToD1ResultSchema = z.object({
+  processed: z.number(),
+  synced: z.number(),
+  skipped: z.number(),
+  errors: z.number(),
+  nextCursor: z.string().nullable().optional(),
+  hasMore: z.boolean(),
+  details: z.array(SyncDetailSchema),
+});
+
+const LoginParamSchema = z.object({
+  login: z
+    .string()
+    .min(1)
+    .openapi({ param: { name: 'login', in: 'path' } }),
+});
 
 // ============================================
 // 用户管理接口
@@ -13,7 +166,34 @@ const adminRoutes = new Hono<AppEnv>();
 /**
  * 获取用户列表 (支持分页和搜索)
  */
-adminRoutes.get('/users', auth, adminAuth, async (c) => {
+const listUsersRoute = createRoute({
+  method: 'get',
+  path: '/users',
+  operationId: 'get_users',
+  tags: ['Admin'],
+  summary: 'List users',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    query: z.object({
+      page: z.string().optional(),
+      limit: z.string().optional(),
+      q: z.string().optional(),
+    }),
+  },
+  responses: {
+    ...okJson(
+      z.object({
+        list: z.array(UserSchema),
+        total: z.number(),
+      }),
+      'User list',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(listUsersRoute, async (c) => {
   const page = parseInt(c.req.query('page') || '1', 10);
   const limit = parseInt(c.req.query('limit') || '10', 10);
   const keyword = c.req.query('q') || '';
@@ -62,17 +242,35 @@ adminRoutes.get('/users', auth, adminAuth, async (c) => {
         list: users,
         total: countResult?.count || 0,
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get users:', e);
-    return c.json(Fail(`获取用户列表失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取用户列表失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 获取单个用户信息
  */
-adminRoutes.get('/users/:login', auth, adminAuth, async (c) => {
+const getUserRoute = createRoute({
+  method: 'get',
+  path: '/users/{login}',
+  operationId: 'get_users_login',
+  tags: ['Admin'],
+  summary: 'Get user by login',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    params: LoginParamSchema,
+  },
+  responses: {
+    ...okJson(UserSchema, 'User info'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(getUserRoute, async (c) => {
   const login = c.req.param('login');
 
   try {
@@ -81,7 +279,7 @@ adminRoutes.get('/users/:login', auth, adminAuth, async (c) => {
       .first<DbUser>();
 
     if (!user) {
-      return c.json(Fail('用户不存在'));
+      return c.json(Fail('用户不存在', 404), 404);
     }
 
     return c.json(
@@ -99,17 +297,45 @@ adminRoutes.get('/users/:login', auth, adminAuth, async (c) => {
         createdAt: user.created_at,
         lastLoginAt: user.last_login_at,
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get user:', e);
-    return c.json(Fail(`获取用户失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取用户失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 授权/取消授权用户查看所有图片
  */
-adminRoutes.post('/users/:login/view-all', auth, adminAuth, async (c) => {
+const setUserViewAllRoute = createRoute({
+  method: 'post',
+  path: '/users/{login}/view-all',
+  operationId: 'post_users_login_view_all',
+  tags: ['Admin'],
+  summary: 'Grant or revoke view-all permission',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    params: LoginParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            grant: z.boolean(),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ login: z.string(), canViewAll: z.boolean() }), 'Updated permission'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(setUserViewAllRoute, async (c) => {
   const login = c.req.param('login');
   const { grant } = await c.req.json<{ grant: boolean }>();
 
@@ -119,7 +345,7 @@ adminRoutes.post('/users/:login/view-all', auth, adminAuth, async (c) => {
       .run();
 
     if (result.meta.changes === 0) {
-      return c.json(Fail('用户不存在'));
+      return c.json(Fail('用户不存在', 404), 404);
     }
 
     // 记录审计日志
@@ -137,22 +363,49 @@ adminRoutes.post('/users/:login/view-all', auth, adminAuth, async (c) => {
       )
       .run();
 
-    return c.json(Ok({ login, canViewAll: grant }));
+    return c.json(Ok({ login, canViewAll: grant }), 200);
   } catch (e) {
     console.error('Failed to update user permission:', e);
-    return c.json(Fail(`更新权限失败: ${(e as Error).message}`));
+    return c.json(Fail(`更新权限失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 设置用户角色
  */
-adminRoutes.post('/users/:login/role', auth, adminAuth, async (c) => {
+const setUserRoleRoute = createRoute({
+  method: 'post',
+  path: '/users/{login}/role',
+  operationId: 'post_users_login_role',
+  tags: ['Admin'],
+  summary: 'Set user role',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    params: LoginParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            role: z.enum(['admin', 'user']),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ login: z.string(), role: z.enum(['admin', 'user']) }), 'Updated role'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(setUserRoleRoute, async (c) => {
   const login = c.req.param('login');
   const { role } = await c.req.json<{ role: 'admin' | 'user' }>();
 
   if (role !== 'admin' && role !== 'user') {
-    return c.json(Fail('无效的角色'));
+    return c.json(Fail('无效的角色', 400), 400);
   }
 
   try {
@@ -163,7 +416,7 @@ adminRoutes.post('/users/:login/role', auth, adminAuth, async (c) => {
       .run();
 
     if (result.meta.changes === 0) {
-      return c.json(Fail('用户不存在'));
+      return c.json(Fail('用户不存在', 404), 404);
     }
 
     // 记录审计日志
@@ -181,22 +434,49 @@ adminRoutes.post('/users/:login/role', auth, adminAuth, async (c) => {
       )
       .run();
 
-    return c.json(Ok({ login, role }));
+    return c.json(Ok({ login, role }), 200);
   } catch (e) {
     console.error('Failed to update user role:', e);
-    return c.json(Fail(`更新角色失败: ${(e as Error).message}`));
+    return c.json(Fail(`更新角色失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 设置用户存储配额
  */
-adminRoutes.post('/users/:login/quota', auth, adminAuth, async (c) => {
+const setUserQuotaRoute = createRoute({
+  method: 'post',
+  path: '/users/{login}/quota',
+  operationId: 'post_users_login_quota',
+  tags: ['Admin'],
+  summary: 'Set user storage quota',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    params: LoginParamSchema,
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            quota: z.number(),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.object({ login: z.string(), storageQuota: z.number() }), 'Updated quota'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(setUserQuotaRoute, async (c) => {
   const login = c.req.param('login');
   const { quota } = await c.req.json<{ quota: number }>();
 
   if (typeof quota !== 'number' || quota < 0) {
-    return c.json(Fail('无效的配额值'));
+    return c.json(Fail('无效的配额值', 400), 400);
   }
 
   try {
@@ -205,13 +485,13 @@ adminRoutes.post('/users/:login/quota', auth, adminAuth, async (c) => {
       .run();
 
     if (result.meta.changes === 0) {
-      return c.json(Fail('用户不存在'));
+      return c.json(Fail('用户不存在', 404), 404);
     }
 
-    return c.json(Ok({ login, storageQuota: quota }));
+    return c.json(Ok({ login, storageQuota: quota }), 200);
   } catch (e) {
     console.error('Failed to update user quota:', e);
-    return c.json(Fail(`更新配额失败: ${(e as Error).message}`));
+    return c.json(Fail(`更新配额失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
@@ -222,7 +502,21 @@ adminRoutes.post('/users/:login/quota', auth, adminAuth, async (c) => {
 /**
  * 获取系统总体统计
  */
-adminRoutes.get('/stats', auth, adminAuth, async (c) => {
+const getStatsRoute = createRoute({
+  method: 'get',
+  path: '/stats',
+  operationId: 'get_stats',
+  tags: ['Admin'],
+  summary: 'Get system stats',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  responses: {
+    ...okJson(StatsSchema, 'System stats'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(getStatsRoute, async (c) => {
   try {
     const [userCount, imageCount, totalSize, recentUploads] = await Promise.all([
       c.env.DB.prepare('SELECT COUNT(*) as count FROM users').first<{ count: number }>(),
@@ -243,17 +537,35 @@ adminRoutes.get('/stats', auth, adminAuth, async (c) => {
         totalSize: totalSize?.total || 0,
         recentUploads: recentUploads?.count || 0,
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get stats:', e);
-    return c.json(Fail(`获取统计失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取统计失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 获取用户统计
  */
-adminRoutes.get('/users/:login/stats', auth, adminAuth, async (c) => {
+const getUserStatsRoute = createRoute({
+  method: 'get',
+  path: '/users/{login}/stats',
+  operationId: 'get_users_login_stats',
+  tags: ['Admin'],
+  summary: 'Get user stats',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    params: LoginParamSchema,
+  },
+  responses: {
+    ...okJson(UserStatsSchema, 'User stats'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(getUserStatsRoute, async (c) => {
   const login = c.req.param('login');
 
   try {
@@ -284,10 +596,11 @@ adminRoutes.get('/users/:login/stats', auth, adminAuth, async (c) => {
         totalViews: totalViews?.total || 0,
         recentUploads: recentUploads?.count || 0,
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get user stats:', e);
-    return c.json(Fail(`获取用户统计失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取用户统计失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
@@ -298,7 +611,36 @@ adminRoutes.get('/users/:login/stats', auth, adminAuth, async (c) => {
 /**
  * 获取审计日志
  */
-adminRoutes.get('/audit-logs', auth, adminAuth, async (c) => {
+const listAuditLogsRoute = createRoute({
+  method: 'get',
+  path: '/audit-logs',
+  operationId: 'get_audit_logs',
+  tags: ['Admin'],
+  summary: 'List audit logs',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    query: z.object({
+      limit: z.string().optional(),
+      offset: z.string().optional(),
+      action: z.string().optional(),
+      user: z.string().optional(),
+    }),
+  },
+  responses: {
+    ...okJson(
+      z.object({
+        logs: z.array(AuditLogSchema),
+        total: z.number(),
+        hasMore: z.boolean(),
+      }),
+      'Audit logs',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(listAuditLogsRoute, async (c) => {
   const limit = parseInt(c.req.query('limit') || '50', 10);
   const offset = parseInt(c.req.query('offset') || '0', 10);
   const action = c.req.query('action');
@@ -339,10 +681,11 @@ adminRoutes.get('/audit-logs', auth, adminAuth, async (c) => {
         total: countResult?.count || 0,
         hasMore: (result.results?.length || 0) === limit,
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get audit logs:', e);
-    return c.json(Fail(`获取审计日志失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取审计日志失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
@@ -353,7 +696,30 @@ adminRoutes.get('/audit-logs', auth, adminAuth, async (c) => {
 /**
  * 获取访问统计概览
  */
-adminRoutes.get('/analytics/overview', auth, adminAuth, async (c) => {
+const analyticsOverviewRoute = createRoute({
+  method: 'get',
+  path: '/analytics/overview',
+  operationId: 'get_analytics_overview',
+  tags: ['Admin'],
+  summary: 'Get analytics overview',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  responses: {
+    ...okJson(
+      z.object({
+        todayViews: z.number(),
+        weekViews: z.number(),
+        monthViews: z.number(),
+        topCountries: z.array(CountryCountSchema),
+        topReferers: z.array(RefererCountSchema),
+      }),
+      'Analytics overview',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(analyticsOverviewRoute, async (c) => {
   try {
     const [todayViews, weekViews, monthViews, topCountries, topReferers] = await Promise.all([
       // 今日访问
@@ -393,17 +759,32 @@ adminRoutes.get('/analytics/overview', auth, adminAuth, async (c) => {
         topCountries: topCountries.results || [],
         topReferers: topReferers.results || [],
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get analytics overview:', e);
-    return c.json(Fail(`获取访问统计失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取访问统计失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 获取每日访问趋势（最近30天）
  */
-adminRoutes.get('/analytics/trend', auth, adminAuth, async (c) => {
+const analyticsTrendRoute = createRoute({
+  method: 'get',
+  path: '/analytics/trend',
+  operationId: 'get_analytics_trend',
+  tags: ['Admin'],
+  summary: 'Get analytics trend',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  responses: {
+    ...okJson(z.array(DailyCountSchema), 'Daily trend'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(analyticsTrendRoute, async (c) => {
   try {
     const result = await c.env.DB.prepare(
       `SELECT DATE(accessed_at) as date, COUNT(*) as count 
@@ -413,17 +794,37 @@ adminRoutes.get('/analytics/trend', auth, adminAuth, async (c) => {
              ORDER BY date ASC`,
     ).all();
 
-    return c.json(Ok(result.results || []));
+    return c.json(Ok(result.results || []), 200);
   } catch (e) {
     console.error('Failed to get analytics trend:', e);
-    return c.json(Fail(`获取访问趋势失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取访问趋势失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 获取热门图片排行
  */
-adminRoutes.get('/analytics/top-images', auth, adminAuth, async (c) => {
+const analyticsTopImagesRoute = createRoute({
+  method: 'get',
+  path: '/analytics/top-images',
+  operationId: 'get_analytics_top_images',
+  tags: ['Admin'],
+  summary: 'Get top images',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    query: z.object({
+      limit: z.string().optional(),
+      days: z.string().optional(),
+    }),
+  },
+  responses: {
+    ...okJson(z.array(TopImageSchema), 'Top images'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(analyticsTopImagesRoute, async (c) => {
   const limit = parseInt(c.req.query('limit') || '10', 10);
   const days = parseInt(c.req.query('days') || '30', 10);
 
@@ -441,17 +842,49 @@ adminRoutes.get('/analytics/top-images', auth, adminAuth, async (c) => {
       .bind(days, limit)
       .all();
 
-    return c.json(Ok(result.results || []));
+    return c.json(Ok(result.results || []), 200);
   } catch (e) {
     console.error('Failed to get top images:', e);
-    return c.json(Fail(`获取热门图片失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取热门图片失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 获取单张图片的访问详情
  */
-adminRoutes.get('/analytics/image/:key{.+}', auth, adminAuth, async (c) => {
+const analyticsImageRoute = createRoute({
+  method: 'get',
+  path: '/analytics/image/:key{.+}',
+  operationId: 'get_analytics_image_key',
+  tags: ['Admin'],
+  summary: 'Get image analytics detail',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    params: z.object({
+      key: z
+        .string()
+        .min(1)
+        .openapi({ param: { name: 'key', in: 'path' } }),
+    }),
+    query: z.object({
+      limit: z.string().optional(),
+    }),
+  },
+  responses: {
+    ...okJson(
+      z.object({
+        image: ImageRowSchema.nullable(),
+        recentAccess: z.array(ImageAccessSchema),
+        dailyTrend: z.array(DailyCountSchema),
+      }),
+      'Image analytics detail',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(analyticsImageRoute, async (c) => {
   const key = c.req.param('key');
   const limit = parseInt(c.req.query('limit') || '100', 10);
 
@@ -483,17 +916,42 @@ adminRoutes.get('/analytics/image/:key{.+}', auth, adminAuth, async (c) => {
         recentAccess: recentAccess.results || [],
         dailyTrend: dailyTrend.results || [],
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get image analytics:', e);
-    return c.json(Fail(`获取图片访问详情失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取图片访问详情失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 获取用户的访问统计
  */
-adminRoutes.get('/analytics/user/:login', auth, adminAuth, async (c) => {
+const analyticsUserRoute = createRoute({
+  method: 'get',
+  path: '/analytics/user/{login}',
+  operationId: 'get_analytics_user_login',
+  tags: ['Admin'],
+  summary: 'Get user analytics',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    params: LoginParamSchema,
+  },
+  responses: {
+    ...okJson(
+      z.object({
+        totalViews: z.number(),
+        topImages: z.array(UserTopImageSchema),
+        recentActivity: z.array(DailyCountSchema),
+      }),
+      'User analytics',
+    ),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(analyticsUserRoute, async (c) => {
   const login = c.req.param('login');
 
   try {
@@ -532,10 +990,11 @@ adminRoutes.get('/analytics/user/:login', auth, adminAuth, async (c) => {
         topImages: topImages.results || [],
         recentActivity: recentActivity.results || [],
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get user analytics:', e);
-    return c.json(Fail(`获取用户访问统计失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取用户访问统计失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
@@ -546,7 +1005,21 @@ adminRoutes.get('/analytics/user/:login', auth, adminAuth, async (c) => {
 /**
  * 获取当前用户信息和权限
  */
-adminRoutes.get('/user/me', auth, async (c) => {
+const getMeRoute = createRoute({
+  method: 'get',
+  path: '/user/me',
+  operationId: 'get_user_me',
+  tags: ['Admin'],
+  summary: 'Get current user info',
+  security: AdminSecurity,
+  middleware: [auth] as const,
+  responses: {
+    ...okJson(MeSchema, 'Current user'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(getMeRoute, async (c) => {
   const user = c.get('user') as User | undefined;
   const isAdminToken = c.get('isAdminToken') || false;
 
@@ -557,11 +1030,12 @@ adminRoutes.get('/user/me', auth, async (c) => {
         canViewAll: true,
         role: 'admin',
       }),
+      200,
     );
   }
 
   if (!user) {
-    return c.json(FailCode('需要登录', StatusCode.NotAuth));
+    return c.json(FailCode('需要登录', StatusCode.NotAuth), 401);
   }
 
   return c.json(
@@ -576,17 +1050,32 @@ adminRoutes.get('/user/me', auth, async (c) => {
       storageUsed: user.storageUsed,
       uploadCount: user.uploadCount,
     }),
+    200,
   );
 });
 
 /**
  * 获取当前用户的统计信息
  */
-adminRoutes.get('/user/me/stats', auth, async (c) => {
+const getMeStatsRoute = createRoute({
+  method: 'get',
+  path: '/user/me/stats',
+  operationId: 'get_user_me_stats',
+  tags: ['Admin'],
+  summary: 'Get current user stats',
+  security: AdminSecurity,
+  middleware: [auth] as const,
+  responses: {
+    ...okJson(UserStatsSchema, 'Current user stats'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(getMeStatsRoute, async (c) => {
   const user = c.get('user') as User | undefined;
 
   if (!user) {
-    return c.json(FailCode('需要登录', StatusCode.NotAuth));
+    return c.json(FailCode('需要登录', StatusCode.NotAuth), 401);
   }
 
   try {
@@ -617,23 +1106,52 @@ adminRoutes.get('/user/me/stats', auth, async (c) => {
         totalViews: totalViews?.total || 0,
         recentUploads: recentUploads?.count || 0,
       }),
+      200,
     );
   } catch (e) {
     console.error('Failed to get user stats:', e);
-    return c.json(Fail(`获取统计失败: ${(e as Error).message}`));
+    return c.json(Fail(`获取统计失败: ${(e as Error).message}`, 500), 500);
   }
 });
 
 /**
  * 同步历史 R2 文件数据到 D1 数据库
  */
-adminRoutes.post('/sync-r2-to-d1', auth, adminAuth, async (c) => {
+const syncR2ToD1Route = createRoute({
+  method: 'post',
+  path: '/sync-r2-to-d1',
+  operationId: 'post_sync_r2_to_d1',
+  tags: ['Admin'],
+  summary: 'Sync R2 objects to D1',
+  security: AdminSecurity,
+  middleware: [auth, adminAuth] as const,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            limit: z.union([z.number(), z.string()]).optional(),
+            cursor: z.string().optional(),
+            dryRun: z.boolean().optional(),
+          }),
+        },
+      },
+      required: false,
+    },
+  },
+  responses: {
+    ...okJson(SyncR2ToD1ResultSchema, 'Sync result'),
+    ...ApiErrorResponses,
+  },
+});
+
+adminRoutes.openapi(syncR2ToD1Route, async (c) => {
   let limit = 100;
   let cursor: string | undefined;
   let dryRun = false;
 
   try {
-    const body = await c.req.json().catch(() => ({}));
+    const body = (await c.req.json().catch(() => ({}))) as any;
     limit = parseInt(body.limit || '100', 10);
     cursor = body.cursor || undefined;
     dryRun = body.dryRun === true;
@@ -737,10 +1255,10 @@ adminRoutes.post('/sync-r2-to-d1', auth, adminAuth, async (c) => {
       }
     }
 
-    return c.json(Ok(results));
+    return c.json(Ok(results), 200);
   } catch (e) {
     console.error('Sync failed:', e);
-    return c.json(Fail(`同步失败: ${(e as Error).message}`));
+    return c.json(Fail(`同步失败: ${(e as Error).message}`, 500), 500);
   }
 });
 

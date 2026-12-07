@@ -4,8 +4,18 @@ package-lock.json
 yarn.lock
 dist
 .wrangler
-.env
-.env.development
 backup
 .dev.vars
+
+# Env files (local only; not needed in repo)
+.env
+.env.*
+.env.*.local
+
+# Wrangler configs
 wrangler.toml
+wrangler.local.jsonc
+wrangler.prod.jsonc
+
+# Generated OpenAPI spec
+openapi.json

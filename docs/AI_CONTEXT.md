@@ -52,7 +52,7 @@ D1 / KV / StorageProvider / OAuth
 
 | 任务 | 首批读取 | 按需继续 |
 |---|---|---|
-| API 能力、参数、示例 | `docs/API.md` | 对应 `functions/rest/routes/*.ts` |
+| API 能力、参数、示例 | `docs/API.md`（参考）+ `docs/OPENAPI.md`（契约规范） | 对应 `functions/rest/routes/*.ts`、`/rest/openapi.json` |
 | 图片上传、校验 | `functions/rest/routes/upload.ts` | `storage.ts`、`type.ts`、`UploadImages.vue`、`components/upload/*` |
 | 图片列表、搜索、重命名、标签、删除 | `functions/rest/routes/images.ts` | `ManageImages.vue`、`ImageItem.vue`、`request.ts` |
 | R2 / HF 存储适配 | `functions/rest/storage.ts` | `upload.ts`、`images.ts`、Wrangler bindings |
@@ -65,7 +65,7 @@ D1 / KV / StorageProvider / OAuth
 | 管理后台、用户、审计、统计 | `functions/rest/routes/admin.ts` | `AdminView.vue`、`components/admin/*` |
 | 系统设置 | `functions/rest/routes/settings.ts` | `ConfigService.ts`、`AdminSettings.vue` |
 | D1 表结构、字段 | `migrations/*.sql` | `functions/rest/type.ts`、对应 route SQL |
-| Cloudflare 绑定、部署 | `wrangler.toml.example`、`.env.example` | `docs/D1_SETUP.md`、`package.json` |
+| Cloudflare 绑定、部署 | `wrangler.jsonc`（模板） | `docs/D1_SETUP.md`、`package.json`（本地/生产用 `wrangler.local.jsonc` / `wrangler.prod.jsonc`，不提交） |
 | 页面路由 | `src/plugins/router.ts` | `src/layouts/*`、`src/views/*` |
 | 前端请求、拦截器 | `src/utils/request.ts` | `src/utils/types.ts`、对应后端 route |
 | 国际化 | `src/locales/*` | 使用文案的 Vue 组件 |
@@ -76,9 +76,12 @@ D1 / KV / StorageProvider / OAuth
 ```text
 .
 ├── docs/
+│   ├── AI_CONTEXT.md
 │   ├── API.md
 │   ├── D1_SETUP.md
-│   └── AI_CONTEXT.md
+│   ├── OPENAPI.md
+│   ├── ARCHITECTURE_AND_BACKUP_PLAN.md
+│   └── images/
 │
 ├── functions/rest/
 │   ├── [[route]].ts
@@ -128,8 +131,7 @@ D1 / KV / StorageProvider / OAuth
 ├── public/
 ├── package.json
 ├── vite.config.ts
-├── wrangler.toml.example
-└── .env.example
+└── wrangler.jsonc
 ```
 
 ## 4. 前端页面入口
@@ -295,7 +297,7 @@ px_{prefix}.{secret}
 
 示例配置：
 
-`wrangler.toml.example`
+`wrangler.jsonc`
 
 常见绑定名称：
 
@@ -362,7 +364,7 @@ pnpm fix
 
 1. 先读取本文件，再根据任务选择相关源文件。
 2. 不要默认扫描整个 `src/` 或 `functions/`。
-3. API 任务先读取 `docs/API.md`。
+3. API 任务先读取 `docs/API.md`（参考）与 `docs/OPENAPI.md`（契约规范）；运行态以 `/rest/openapi.json` 为准。
 4. 沿真实调用链追踪：页面 → request.ts → Hono route → Service / Storage / D1。
 5. 数据库变更必须检查 migration、后端类型、SQL 和前端类型。
 6. 权限变更必须检查服务端认证和授权。

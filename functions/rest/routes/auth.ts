@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { sign, verify } from 'hono/jwt';
 import { Ok, Fail, FailCode } from '../type';
 import StatusCode from '../type';
@@ -6,8 +6,9 @@ import type { AuthToken, User, DbUser } from '../type';
 import type { AppEnv } from '../middleware/auth';
 import { isAdminUser, getOrCreateSystemUser } from '../middleware/auth';
 import { ConfigService } from '../services/ConfigService';
+import { ApiErrorResponses, okJson } from '../schemas/response';
 
-const authRoutes = new Hono<AppEnv>();
+const authRoutes = new OpenAPIHono<AppEnv>();
 
 /**
  * 同步用户到 D1 数据库
@@ -106,11 +107,68 @@ async function syncUserToDb(
   }
 }
 
+const AuthUserSchema = z
+  .object({
+    id: z.number().optional(),
+    name: z.string().optional(),
+    login: z.string().optional(),
+    avatar_url: z.string().nullable().optional(),
+    role: z.string().optional(),
+    canViewAll: z.boolean().optional(),
+    storageQuota: z.number().nullable().optional(),
+    storageUsed: z.number().nullable().optional(),
+    uploadCount: z.number().nullable().optional(),
+    exp: z.number().optional(),
+  })
+  .passthrough();
+
+const AuthConfigSchema = z.object({
+  allowTokenLogin: z.boolean(),
+  githubLoginEnabled: z.boolean(),
+  steamLoginEnabled: z.boolean(),
+  googleLoginEnabled: z.boolean(),
+  storageProviders: z.array(
+    z.object({
+      type: z.enum(['R2', 'HF']),
+      name: z.string(),
+      enabled: z.boolean(),
+    }),
+  ),
+  defaultStorage: z.string(),
+});
+
+const LoginResponseSchema = z.object({
+  token: z.string(),
+  user: AuthUserSchema,
+});
+
+const CheckTokenResponseSchema = z.union([
+  z.literal(false),
+  z.object({
+    token: z.string().optional(),
+    user: AuthUserSchema.optional(),
+    exp: z.number().optional(),
+  }),
+]);
+
 /**
  * 获取认证配置
  * 用于前端判断可用的登录方式和存储平台
  */
-authRoutes.get('/auth/config', async (c) => {
+const getAuthConfigRoute = createRoute({
+  method: 'get',
+  path: '/auth/config',
+  operationId: 'get_auth_config',
+  tags: ['Auth'],
+  summary: 'Get auth config',
+  security: [],
+  responses: {
+    ...okJson(AuthConfigSchema, 'Auth config'),
+    ...ApiErrorResponses,
+  },
+});
+
+authRoutes.openapi(getAuthConfigRoute, async (c) => {
   // 检查可用的存储平台
   const storageProviders: Array<{ type: 'R2' | 'HF'; name: string; enabled: boolean }> = [];
 
@@ -142,13 +200,39 @@ authRoutes.get('/auth/config', async (c) => {
       storageProviders,
       defaultStorage,
     }),
+    200,
   );
 });
 
 // GitHub Login
-authRoutes.post('/github/login', async (c) => {
+const githubLoginRoute = createRoute({
+  method: 'post',
+  path: '/github/login',
+  operationId: 'post_github_login',
+  tags: ['Auth'],
+  summary: 'Login with GitHub OAuth code',
+  security: [],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            code: z.string().min(1),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(LoginResponseSchema, 'GitHub login success'),
+    ...ApiErrorResponses,
+  },
+});
+
+authRoutes.openapi(githubLoginRoute, async (c) => {
   const { code } = await c.req.json<{ code: string }>();
-  if (!code) return c.json(Fail('Missing code'));
+  if (!code) return c.json(Fail('Missing code', 400), 400);
 
   const clientId = c.env.GITHUB_CLIENT_ID;
   const clientSecret = c.env.GITHUB_CLIENT_SECRET;
@@ -156,7 +240,7 @@ authRoutes.post('/github/login', async (c) => {
   const authKey = c.env.PICX_AUTH_TOKEN;
 
   if (!clientId || !clientSecret || !authKey) {
-    return c.json(Fail('GitHub auth or System Token not configured'));
+    return c.json(Fail('GitHub auth or System Token not configured', 500), 500);
   }
 
   try {
@@ -174,7 +258,8 @@ authRoutes.post('/github/login', async (c) => {
       }),
     });
     const tokenData = await tokenRes.json<any>();
-    if (tokenData.error) return c.json(Fail(tokenData.error_description));
+    if (tokenData.error)
+      return c.json(Fail(tokenData.error_description || tokenData.error, 400), 400);
 
     // Get User Info
     const userRes = await fetch('https://api.github.com/user', {
@@ -208,7 +293,7 @@ authRoutes.post('/github/login', async (c) => {
 
     // If owner is configured and not wildcard, verify user
     if (owner && owner !== '*' && userData.login !== owner) {
-      return c.json(FailCode('Unauthorized GitHub User', StatusCode.NotAuth));
+      return c.json(FailCode('Unauthorized GitHub User', StatusCode.NotAuth), 401);
     }
 
     const permissions = await syncUserToDb(c.env.DB, userData, c.env.ADMIN_USERS);
@@ -237,18 +322,44 @@ authRoutes.post('/github/login', async (c) => {
         token,
         user: userPayload,
       }),
+      200,
     );
   } catch (e: any) {
-    return c.json(Fail(e.message));
+    return c.json(Fail(e.message, 500), 500);
   }
 });
 
 // 检测token是否有效（也用于 Token 登录）
-authRoutes.post('/checkToken', async (c) => {
+const checkTokenRoute = createRoute({
+  method: 'post',
+  path: '/checkToken',
+  operationId: 'post_checktoken',
+  tags: ['Auth'],
+  summary: 'Check token or login with system token',
+  security: [],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            token: z.string().optional(),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(CheckTokenResponseSchema, 'Token check result'),
+    ...ApiErrorResponses,
+  },
+});
+
+authRoutes.openapi(checkTokenRoute, async (c) => {
   const data = await c.req.json<AuthToken>();
   let token = data.token;
   if (!token) {
-    return c.json(Ok(false));
+    return c.json(Ok(false), 200);
   }
 
   if (token.startsWith('Bearer ')) {
@@ -257,14 +368,14 @@ authRoutes.post('/checkToken', async (c) => {
 
   const authKey = c.env.PICX_AUTH_TOKEN;
   if (!authKey) {
-    return c.json(Ok(false));
+    return c.json(Ok(false), 200);
   }
 
   // 1. Check Static Token - 使用系统用户登录
   if (authKey === token) {
     // 检查是否允许 Token 登录
     if (c.env.ALLOW_TOKEN_LOGIN !== 'true') {
-      return c.json(FailCode('Token login is disabled', StatusCode.NotAuth));
+      return c.json(FailCode('Token login is disabled', StatusCode.NotAuth), 401);
     }
 
     try {
@@ -308,10 +419,11 @@ authRoutes.post('/checkToken', async (c) => {
           token: jwtToken,
           user: userPayload,
         }),
+        200,
       );
     } catch (e) {
       console.error('Token login failed:', e);
-      return c.json(Fail('Token login failed'));
+      return c.json(Fail('Token login failed', 500), 500);
     }
   }
 
@@ -331,9 +443,10 @@ authRoutes.post('/checkToken', async (c) => {
         user: payload,
         exp: exp,
       }),
+      200,
     );
   } catch {
-    return c.json(Ok(false));
+    return c.json(Ok(false), 200);
   }
 });
 
@@ -341,12 +454,25 @@ authRoutes.post('/checkToken', async (c) => {
 // Steam OpenID 登录
 // ============================================
 
+const steamLoginRoute = createRoute({
+  method: 'get',
+  path: '/steam/login',
+  operationId: 'get_steam_login',
+  tags: ['Auth'],
+  summary: 'Get Steam OpenID auth URL',
+  security: [],
+  responses: {
+    ...okJson(z.object({ authUrl: z.string() }), 'Steam auth URL'),
+    ...ApiErrorResponses,
+  },
+});
+
 /**
  * Steam 登录 - 生成 OpenID 认证 URL
  */
-authRoutes.get('/steam/login', async (c) => {
+authRoutes.openapi(steamLoginRoute, async (c) => {
   if (c.env.STEAM_LOGIN_ENABLED !== 'true' || !c.env.STEAM_API_KEY) {
-    return c.json(Fail('Steam login is not enabled'));
+    return c.json(Fail('Steam login is not enabled', 400), 400);
   }
 
   const returnUrl = `${c.env.BASE_URL}/rest/steam/callback`;
@@ -362,13 +488,30 @@ authRoutes.get('/steam/login', async (c) => {
 
   const steamAuthUrl = `https://steamcommunity.com/openid/login?${params.toString()}`;
 
-  return c.json(Ok({ authUrl: steamAuthUrl }));
+  return c.json(Ok({ authUrl: steamAuthUrl }), 200);
+});
+
+const steamCallbackRoute = createRoute({
+  method: 'get',
+  path: '/steam/callback',
+  operationId: 'get_steam_callback',
+  tags: ['Auth'],
+  summary: 'Steam OpenID callback',
+  security: [],
+  responses: {
+    302: {
+      description: 'Redirect to frontend auth page with token or error',
+      headers: {
+        Location: { schema: { type: 'string' } },
+      },
+    },
+  },
 });
 
 /**
  * Steam 回调 - 处理 OpenID 认证结果
  */
-authRoutes.get('/steam/callback', async (c) => {
+authRoutes.openapi(steamCallbackRoute, async (c) => {
   if (c.env.STEAM_LOGIN_ENABLED !== 'true' || !c.env.STEAM_API_KEY) {
     return c.redirect('/auth?error=steam_disabled');
   }
@@ -631,12 +774,30 @@ async function syncGoogleUserToDb(
   }
 }
 
+const googleLoginRoute = createRoute({
+  method: 'get',
+  path: '/google/login',
+  operationId: 'get_google_login',
+  tags: ['Auth'],
+  summary: 'Start Google OAuth login',
+  security: [],
+  responses: {
+    302: {
+      description: 'Redirect to Google OAuth consent page',
+      headers: {
+        Location: { schema: { type: 'string' } },
+      },
+    },
+    ...ApiErrorResponses,
+  },
+});
+
 /**
  * Google 登录 - 重定向到 Google OAuth
  */
-authRoutes.get('/google/login', async (c) => {
+authRoutes.openapi(googleLoginRoute, async (c) => {
   if (c.env.GOOGLE_LOGIN_ENABLED !== 'true' || !c.env.GOOGLE_CLIENT_ID) {
-    return c.json(Fail('Google login is not enabled'));
+    return c.json(Fail('Google login is not enabled', 400), 400);
   }
 
   const redirectUri = `${c.env.BASE_URL}/rest/google/callback`;
@@ -659,10 +820,34 @@ authRoutes.get('/google/login', async (c) => {
   return c.redirect(googleAuthUrl);
 });
 
+const googleCallbackRoute = createRoute({
+  method: 'get',
+  path: '/google/callback',
+  operationId: 'get_google_callback',
+  tags: ['Auth'],
+  summary: 'Google OAuth callback',
+  security: [],
+  request: {
+    query: z.object({
+      code: z.string().optional(),
+      state: z.string().optional(),
+      error: z.string().optional(),
+    }),
+  },
+  responses: {
+    302: {
+      description: 'Redirect to frontend auth page with token or error',
+      headers: {
+        Location: { schema: { type: 'string' } },
+      },
+    },
+  },
+});
+
 /**
  * Google OAuth 回调
  */
-authRoutes.get('/google/callback', async (c) => {
+authRoutes.openapi(googleCallbackRoute, async (c) => {
   const code = c.req.query('code');
   const state = c.req.query('state');
   const error = c.req.query('error');

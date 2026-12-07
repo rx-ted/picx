@@ -1,5 +1,9 @@
 # API 文档
 
+> **推荐使用 OpenAPI 文档（与代码同步）：** `/rest/openapi.json`（OpenAPI 3.1） / `/rest/docs`（Scalar 在线调试）
+>
+> 本文档保留作为人工阅读参考；接口契约以代码 + OpenAPI Schema 为准。
+
 所有 API 路径均以 `/rest` 为前缀。
 
 ## 通用说明
@@ -23,6 +27,8 @@
   "data": null
 }
 ```
+
+> 说明：接口同时返回对应 HTTP 状态码（如 400/401/403/404/409/410/413/415/429/500），`code` 与 HTTP 状态码保持一致；成功时 HTTP 200 且 `code=200`。
 
 ### 认证方式
 

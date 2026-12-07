@@ -1,15 +1,105 @@
-import { Hono } from 'hono';
-import { Fail, Build, type ImgItem } from '../type';
-import type { User } from '../type';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import { Fail, Build, type ImgItem, type User } from '../type';
 import { checkFileType, getFileName, hashPassword } from '../utils';
 import { auth, type AppEnv } from '../middleware/auth';
 import { uploadRateLimit } from '../middleware/rateLimit';
 import { getProviderByType } from '../storage';
+import { ApiErrorResponses, okJson } from '../schemas/response';
 
-const uploadRoutes = new Hono<AppEnv>();
+const uploadRoutes = new OpenAPIHono<AppEnv>();
+
+const UploadItemSchema = z
+  .object({
+    key: z.string(),
+    url: z.string(),
+    size: z.number(),
+    filename: z.string().optional(),
+    delToken: z.string().optional(),
+    originalName: z.string().optional(),
+    uploaderName: z.string().optional(),
+    uploadedBy: z.string().optional(),
+    uploadedAt: z.number().optional(),
+    storageType: z.enum(['R2', 'HF']).optional(),
+    tags: z.array(z.string()).optional(),
+    nsfw: z.boolean().optional(),
+    nsfwScore: z.number().nullable().optional(),
+    isPrivate: z.boolean().optional(),
+  })
+  .passthrough();
+
+const uploadRoute = createRoute({
+  method: 'post',
+  path: '/upload',
+  operationId: 'post_upload',
+  tags: ['Upload'],
+  summary: 'Upload images',
+  description:
+    'Upload one or more image files (multipart/form-data). Supports optional folder path, dedupe naming, expiry, tags, NSFW flags, private-password protection, storage selection, and album association.',
+  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }, { ApiKeyAuth: [] }],
+  middleware: [uploadRateLimit, auth] as const,
+  request: {
+    body: {
+      content: {
+        'multipart/form-data': {
+          schema: z
+            .object({
+              files: z.any().openapi({
+                type: 'string',
+                format: 'binary',
+                description: 'One or more image files to upload (repeat field for multiple files).',
+              }),
+              path: z.string().optional().openapi({ description: 'Target folder/path prefix.' }),
+              keepName: z
+                .string()
+                .optional()
+                .openapi({ description: 'Whether to keep original filename ("true"/"false").' }),
+              expireAt: z
+                .string()
+                .optional()
+                .openapi({ description: 'Expiration timestamp (ms since epoch) as string.' }),
+              tags: z.string().optional().openapi({ description: 'Comma-separated tags.' }),
+              nsfw: z.string().optional().openapi({ description: 'NSFW flag ("true"/"false").' }),
+              nsfwScore: z
+                .string()
+                .optional()
+                .openapi({ description: 'NSFW score as numeric string.' }),
+              isPrivate: z
+                .string()
+                .optional()
+                .openapi({ description: 'Private flag ("1" to enable).' }),
+              privatePassword: z.string().optional().openapi({
+                description: 'Password for private image (required when isPrivate is "1").',
+              }),
+              storageType: z
+                .enum(['R2', 'HF'])
+                .optional()
+                .openapi({ description: 'Storage backend to use.' }),
+              albumId: z.any().optional().openapi({
+                description: 'Album ID to associate uploaded image(s) with. May be repeated.',
+              }),
+            })
+            .passthrough(),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    ...okJson(z.array(UploadItemSchema), 'Uploaded image items'),
+    ...ApiErrorResponses,
+    429: {
+      description: 'Too many requests',
+      content: {
+        'application/json': {
+          schema: z.object({ code: z.number(), msg: z.string(), data: z.null().optional() }),
+        },
+      },
+    },
+  },
+});
 
 // batch upload file (with rate limiting)
-uploadRoutes.post('/upload', uploadRateLimit, auth, async (c) => {
+uploadRoutes.openapi(uploadRoute, async (c) => {
   const files = await c.req.formData();
   const images = files.getAll('files');
   let customPath = files.get('path');
@@ -30,7 +120,7 @@ uploadRoutes.post('/upload', uploadRateLimit, auth, async (c) => {
   const privatePasswordRaw = files.get('privatePassword')?.toString();
 
   if (isPrivate && !privatePasswordRaw) {
-    return c.json(Fail('Password is required for private images'), 400);
+    return c.json(Fail('Password is required for private images', 400), 400);
   }
 
   // Hash password if provided
@@ -251,7 +341,7 @@ uploadRoutes.post('/upload', uploadRateLimit, auth, async (c) => {
       });
     }
   }
-  return c.json(Build(urls, errs.toString()));
+  return c.json(Build(urls, errs.toString()), 200);
 });
 
 export default uploadRoutes;
