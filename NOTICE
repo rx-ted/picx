@@ -1,0 +1,14 @@
+roim-picx
+
+Copyright (c) 2026 rx-ted (https://github.com/rx-ted)
+
+This project is based on roim-picx (https://github.com/roimdev/roim-picx)
+and includes substantial modifications.
+
+Modifications include (non-exhaustive):
+- Migration from Cloudflare Pages/Functions to Cloudflare Workers runtime
+- Backend/project structure refactoring and deployment workflow changes
+- Documentation and configuration updates
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file for details.

@@ -350,7 +350,9 @@ cp wrangler.example.jsonc wrangler.jsonc
 pnpm wrangler secret put PICX_AUTH_TOKEN
 ```
 
-关键原则：Secrets 不写入仓库；实际配置放在 `wrangler.jsonc`（不提交），模板放在 `wrangler.example.jsonc`（提交）。
+`wrangler.example.jsonc` 中保留了常用 Secret 名称的注释清单（仅名称，不含值），便于对照配置；真实值只写入本地 `wrangler.jsonc`（不提交）或 Cloudflare Dashboard/Secret。
+
+关键原则：Secrets 不写入仓库。
 
 ## **6. Vite 接入 Cloudflare Plugin**
 

@@ -4,14 +4,17 @@
   "name": "roim-picx",
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-08",
-  "compatibility_flags": ["nodejs_compat"],
-
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "binding": "ASSETS",
-    "run_worker_first": ["/rest", "/rest/*"],
+    "run_worker_first": [
+      "/rest",
+      "/rest/*"
+    ],
     "not_found_handling": "single-page-application"
   },
-
   "vars": {
     "BASE_URL": "https://picx.example.com",
     "STORAGE_TYPE": "R2",
@@ -20,7 +23,14 @@
     "GOOGLE_LOGIN_ENABLED": "false",
     "API_DOCS_ENABLED": "true"
   },
-
+  // Secrets (do NOT put real values in this template; use `wrangler secret put <NAME>` or Dashboard)
+  // Required/common:
+  // - PICX_AUTH_TOKEN
+  // - GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET (if GitHub login enabled)
+  // - GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (if Google login enabled)
+  // - STEAM_API_KEY (if Steam login enabled)
+  // - HF_TOKEN / HF_REPO (if HF storage enabled)
+  // - GITLAB_CLIENT_SECRET (if GitLab login enabled)
   "d1_databases": [
     {
       "binding": "MUYU_PICX_DB",
@@ -29,14 +39,12 @@
       "migrations_dir": "migrations"
     }
   ],
-
   "r2_buckets": [
     {
       "binding": "MUYU_PICX_R2_BUCKET",
       "bucket_name": "replace-with-existing-r2-bucket"
     }
   ],
-
   "kv_namespaces": [
     {
       "binding": "MUYU_PICX_CACHE",
