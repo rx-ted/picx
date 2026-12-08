@@ -275,6 +275,7 @@ c.executionCtx.waitUntil(...)
   ],
 
   "assets": {
+    "directory": "./dist/client",
     "binding": "ASSETS",
     "run_worker_first": [
       "/rest",
@@ -528,7 +529,7 @@ export type AppEnv = {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite build && vite preview",
-    "deploy": "wrangler deploy",
+    "deploy": "vite build && wrangler deploy",
     "cf:typegen": "wrangler types",
 
     "db:migrate:local": "wrangler d1 migrations apply <db-name> --local",

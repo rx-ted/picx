@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "build": "vite build",
-    "deploy": "wrangler deploy",
+    "deploy": "vite build && wrangler deploy",
     "cf:typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply picx-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply picx-db --remote",
