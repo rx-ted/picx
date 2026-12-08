@@ -254,7 +254,9 @@ shareRoutes.openapi(listMySharesRoute, async (c) => {
       (results.results || []).map(async (record) => {
         // Get image info to generate public URL
         // Optimization: could join, but following original logic for now
-        const img = await c.env.MUYU_PICX_DB.prepare('SELECT storage_type FROM images WHERE key = ?')
+        const img = await c.env.MUYU_PICX_DB.prepare(
+          'SELECT storage_type FROM images WHERE key = ?',
+        )
           .bind(record.image_key)
           .first<{ storage_type?: 'R2' | 'HF' }>();
 
@@ -404,7 +406,9 @@ shareRoutes.openapi(verifyShareRoute, async (c) => {
   }
 
   // Increment view count in D1
-  await c.env.MUYU_PICX_DB.prepare('UPDATE shares SET current_views = current_views + 1 WHERE id = ?')
+  await c.env.MUYU_PICX_DB.prepare(
+    'UPDATE shares SET current_views = current_views + 1 WHERE id = ?',
+  )
     .bind(shareId)
     .run();
 
@@ -446,7 +450,9 @@ const deleteShareRoute = createRoute({
 shareRoutes.openapi(deleteShareRoute, async (c) => {
   const shareId = c.req.param('id');
 
-  const result = await c.env.MUYU_PICX_DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
+  const result = await c.env.MUYU_PICX_DB.prepare('DELETE FROM shares WHERE id = ?')
+    .bind(shareId)
+    .run();
 
   if (result.meta.changes === 0) {
     return c.json(Fail('分享链接不存在', 404), 404);

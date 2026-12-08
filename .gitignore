@@ -1,24 +1,22 @@
-node_modules
+node_modules/
 package-lock.json
 .idea
 yarn.lock
-dist
-.wrangler
-backup
+dist/
+.wrangler/
+backup/
+
+# Local env/secrets (legacy)
 .dev.vars
 .dev.vars.*
-!.dev.vars.example
-
-# Env files (local only; not needed in repo)
 .env
 .env.*
 .env.*.local
 !.env.example
 
-# Wrangler configs
+# Wrangler actual config (contains real IDs/vars/secrets; do not commit)
+wrangler.jsonc
 wrangler.toml
-wrangler.local.jsonc
-wrangler.prod.jsonc
 
 # Generated OpenAPI spec
 openapi.json

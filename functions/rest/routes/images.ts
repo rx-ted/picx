@@ -110,7 +110,11 @@ imageRoutes.openapi(listRoute, async (c) => {
       } else {
         const payload = await verify(token, c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN, 'HS256');
         const jwtUser = payload as unknown as User;
-        const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, jwtUser.login, c.env.ADMIN_USERS);
+        const permissions = await loadUserPermissions(
+          c.env.MUYU_PICX_DB,
+          jwtUser.login,
+          c.env.ADMIN_USERS,
+        );
         user = { ...jwtUser, ...permissions };
         c.set('user', user);
       }
@@ -831,9 +835,13 @@ imageRoutes.openapi(unlockRoute, async (c) => {
 
   const unlockToken = crypto.randomUUID();
   const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-  await c.env.MUYU_PICX_CACHE.put(`unlock:${unlockToken}`, JSON.stringify({ key, expires_at: expiresAt }), {
-    expirationTtl: 7 * 24 * 60 * 60,
-  });
+  await c.env.MUYU_PICX_CACHE.put(
+    `unlock:${unlockToken}`,
+    JSON.stringify({ key, expires_at: expiresAt }),
+    {
+      expirationTtl: 7 * 24 * 60 * 60,
+    },
+  );
 
   return c.json(
     Ok({
@@ -1021,7 +1029,9 @@ imageRoutes.openapi(getImageRoute, async (c) => {
           .bind(id, referer, userAgent, country, city)
           .run();
 
-        await c.env.MUYU_PICX_DB.prepare('UPDATE images SET view_count = view_count + 1 WHERE key = ?')
+        await c.env.MUYU_PICX_DB.prepare(
+          'UPDATE images SET view_count = view_count + 1 WHERE key = ?',
+        )
           .bind(id)
           .run();
       } catch (e) {

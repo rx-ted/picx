@@ -21,7 +21,11 @@ async function getUserFromRequest(
   try {
     const payload = await verify(token, authKey, 'HS256');
     const jwtUser = payload as unknown as User;
-    const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, jwtUser.login, c.env.ADMIN_USERS);
+    const permissions = await loadUserPermissions(
+      c.env.MUYU_PICX_DB,
+      jwtUser.login,
+      c.env.ADMIN_USERS,
+    );
     return { user: { ...jwtUser, ...permissions }, isAdminToken: false };
   } catch (e) {
     console.error(`Auth failed: ${(e as Error).message}`);
@@ -65,7 +69,9 @@ export const userMeStatsHandler = async (c: Context<AppEnv>) => {
       c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
         .bind(user.login)
         .first<{ count: number }>(),
-      c.env.MUYU_PICX_DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare(
+        'SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?',
+      )
         .bind(user.login)
         .first<{ total: number }>(),
       c.env.MUYU_PICX_DB.prepare(

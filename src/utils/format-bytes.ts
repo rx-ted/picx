@@ -1,6 +1,5 @@
 const k = 1024;
-// biome-ignore lint/correctness/noConstantCondition: <What is here?>
-const dm = 2 < 0 ? 0 : 2;
+const dm = Math.max(2, 0);
 const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
 
 const formatBytes = (bytes: number) => {

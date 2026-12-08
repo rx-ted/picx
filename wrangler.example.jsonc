@@ -1,0 +1,46 @@
+{
+  // Public template. Copy to wrangler.jsonc for local/real use (wrangler.jsonc is gitignored).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "roim-picx",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": ["/rest", "/rest/*"],
+    "not_found_handling": "single-page-application"
+  },
+
+  "vars": {
+    "BASE_URL": "https://picx.example.com",
+    "STORAGE_TYPE": "R2",
+    "ALLOW_TOKEN_LOGIN": "true",
+    "STEAM_LOGIN_ENABLED": "false",
+    "GOOGLE_LOGIN_ENABLED": "false",
+    "API_DOCS_ENABLED": "true"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "MUYU_PICX_DB",
+      "database_name": "roim-picx",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "MUYU_PICX_R2_BUCKET",
+      "bucket_name": "replace-with-existing-r2-bucket"
+    }
+  ],
+
+  "kv_namespaces": [
+    {
+      "binding": "MUYU_PICX_CACHE",
+      "id": "00000000000000000000000000000000"
+    }
+  ]
+}

@@ -4,11 +4,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "dev:worker": "wrangler pages dev ./dist",
-    "dev:pages": "wrangler pages dev ./dist",
-    "preview": "vite preview",
-    "deploy:pages": "wrangler pages deploy ./dist",
+    "preview": "vite build && vite preview",
+    "deploy": "wrangler deploy",
     "cf:typegen": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply picx-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply picx-db --remote",
     "check": "biome check .",
     "format": "biome format .",
     "lint": "biome lint .",
@@ -42,6 +42,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
+    "@cloudflare/vite-plugin": "^1.72.1",
     "@cloudflare/workers-types": "^4.20260702.1",
     "@vitejs/plugin-vue": "^6.1.1",
     "autoprefixer": "^10.7.1",

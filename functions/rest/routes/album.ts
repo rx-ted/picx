@@ -281,7 +281,9 @@ albumRoutes.openapi(updateAlbumRoute, async (c) => {
 
   try {
     // Check ownership
-    const album = await c.env.MUYU_PICX_DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
+    const album = await c.env.MUYU_PICX_DB.prepare(
+      'SELECT id FROM albums WHERE id = ? AND user_id = ?',
+    )
       .bind(id, user!.id)
       .first();
     if (!album) return c.json(Fail('相册不存在或无权限', 404), 404);
@@ -332,7 +334,9 @@ albumRoutes.openapi(deleteAlbumRoute, async (c) => {
   const id = c.req.param('id');
 
   try {
-    const result = await c.env.MUYU_PICX_DB.prepare('DELETE FROM albums WHERE id = ? AND user_id = ?')
+    const result = await c.env.MUYU_PICX_DB.prepare(
+      'DELETE FROM albums WHERE id = ? AND user_id = ?',
+    )
       .bind(id, user!.id)
       .run();
 
@@ -380,7 +384,9 @@ albumRoutes.openapi(getAlbumRoute, async (c) => {
   const offset = (page - 1) * limit;
 
   try {
-    const album = await c.env.MUYU_PICX_DB.prepare('SELECT * FROM albums WHERE id = ? AND user_id = ?')
+    const album = await c.env.MUYU_PICX_DB.prepare(
+      'SELECT * FROM albums WHERE id = ? AND user_id = ?',
+    )
       .bind(id, user!.id)
       .first<DbAlbum>();
 
@@ -435,7 +441,9 @@ albumRoutes.openapi(getRandomAlbumImageRoute, async (c) => {
   const id = c.req.param('id');
 
   try {
-    const album = await c.env.MUYU_PICX_DB.prepare('SELECT enable_random_image FROM albums WHERE id = ?')
+    const album = await c.env.MUYU_PICX_DB.prepare(
+      'SELECT enable_random_image FROM albums WHERE id = ?',
+    )
       .bind(id)
       .first<DbAlbum>();
 
@@ -493,7 +501,9 @@ albumRoutes.openapi(addImagesToAlbumRoute, async (c) => {
   if (!images || images.length === 0) return c.json(Fail('未选择图片', 400), 400);
 
   try {
-    const album = await c.env.MUYU_PICX_DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
+    const album = await c.env.MUYU_PICX_DB.prepare(
+      'SELECT id FROM albums WHERE id = ? AND user_id = ?',
+    )
       .bind(id, user!.id)
       .first();
     if (!album) return c.json(Fail('相册不存在或无权限', 404), 404);
@@ -507,7 +517,9 @@ albumRoutes.openapi(addImagesToAlbumRoute, async (c) => {
     await c.env.MUYU_PICX_DB.batch(batch);
 
     // Update album updated_at
-    await c.env.MUYU_PICX_DB.prepare('UPDATE albums SET updated_at = ? WHERE id = ?').bind(now, id).run();
+    await c.env.MUYU_PICX_DB.prepare('UPDATE albums SET updated_at = ? WHERE id = ?')
+      .bind(now, id)
+      .run();
 
     return c.json(Ok('添加成功'), 200);
   } catch (e) {
@@ -550,7 +562,9 @@ albumRoutes.openapi(removeImagesFromAlbumRoute, async (c) => {
   if (!keys || keys.length === 0) return c.json(Fail('未选择图片', 400), 400);
 
   try {
-    const album = await c.env.MUYU_PICX_DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
+    const album = await c.env.MUYU_PICX_DB.prepare(
+      'SELECT id FROM albums WHERE id = ? AND user_id = ?',
+    )
       .bind(id, user!.id)
       .first();
     if (!album) return c.json(Fail('相册不存在或无权限', 404), 404);
@@ -677,13 +691,17 @@ albumRoutes.openapi(shareAlbumRoute, async (c) => {
 
   try {
     // Verify album exists
-    const album = await c.env.MUYU_PICX_DB.prepare('SELECT id FROM albums WHERE id = ? AND user_id = ?')
+    const album = await c.env.MUYU_PICX_DB.prepare(
+      'SELECT id FROM albums WHERE id = ? AND user_id = ?',
+    )
       .bind(id, user!.id)
       .first();
     if (!album) return c.json(Fail('相册不存在', 404), 404);
 
     // Check for existing share
-    const existingShare = await c.env.MUYU_PICX_DB.prepare('SELECT id FROM album_shares WHERE album_id = ?')
+    const existingShare = await c.env.MUYU_PICX_DB.prepare(
+      'SELECT id FROM album_shares WHERE album_id = ?',
+    )
       .bind(id)
       .first<{ id: string }>();
 
@@ -883,7 +901,9 @@ albumRoutes.openapi(verifyAlbumShareRoute, async (c) => {
     }
 
     // Increment views
-    await c.env.MUYU_PICX_DB.prepare('UPDATE album_shares SET current_views = current_views + 1 WHERE id = ?')
+    await c.env.MUYU_PICX_DB.prepare(
+      'UPDATE album_shares SET current_views = current_views + 1 WHERE id = ?',
+    )
       .bind(token)
       .run();
 

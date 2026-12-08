@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(root)
 
-const mod = await import('../functions/rest/[[route]].ts')
+const mod = await import('../worker/index.ts')
 const app = mod.app
 
 const doc = app.getOpenAPI31Document({

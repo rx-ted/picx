@@ -140,12 +140,10 @@ const loading = ref(false);
 const showPassword = ref(false);
 const router = useRouter();
 
-const githubClientIdEnv = import.meta.env.VITE_GITHUB_CLIENT_ID;
-
 const authConfig = ref<AuthConfig>({
   allowTokenLogin: true,
-  githubLoginEnabled: !!githubClientIdEnv,
-  githubClientId: githubClientIdEnv || '',
+  githubLoginEnabled: false,
+  githubClientId: '',
   steamLoginEnabled: false,
   googleLoginEnabled: false,
   googleClientId: '',
@@ -181,7 +179,7 @@ const saveToken = () => {
 };
 
 const loginWithGithub = () => {
-  const clientId = authConfig.value.githubClientId || githubClientIdEnv;
+  const clientId = authConfig.value.githubClientId;
   if (!clientId) {
     ElMessage.error('GitHub 登录未配置');
     return;
@@ -216,7 +214,7 @@ onMounted(async () => {
     const config = await requestAuthConfig();
     authConfig.value = {
       ...config,
-      githubClientId: config.githubClientId || githubClientIdEnv || '',
+      githubClientId: config.githubClientId || '',
       googleClientId: config.googleClientId || '',
     };
   } catch (e) {

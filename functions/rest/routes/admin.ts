@@ -340,7 +340,9 @@ adminRoutes.openapi(setUserViewAllRoute, async (c) => {
   const { grant } = await c.req.json<{ grant: boolean }>();
 
   try {
-    const result = await c.env.MUYU_PICX_DB.prepare('UPDATE users SET can_view_all = ? WHERE login = ?')
+    const result = await c.env.MUYU_PICX_DB.prepare(
+      'UPDATE users SET can_view_all = ? WHERE login = ?',
+    )
       .bind(grant ? 1 : 0, login)
       .run();
 
@@ -480,7 +482,9 @@ adminRoutes.openapi(setUserQuotaRoute, async (c) => {
   }
 
   try {
-    const result = await c.env.MUYU_PICX_DB.prepare('UPDATE users SET storage_quota = ? WHERE login = ?')
+    const result = await c.env.MUYU_PICX_DB.prepare(
+      'UPDATE users SET storage_quota = ? WHERE login = ?',
+    )
       .bind(quota, login)
       .run();
 
@@ -573,7 +577,9 @@ adminRoutes.openapi(getUserStatsRoute, async (c) => {
       c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
         .bind(login)
         .first<{ count: number }>(),
-      c.env.MUYU_PICX_DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare(
+        'SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?',
+      )
         .bind(login)
         .first<{ total: number }>(),
       c.env.MUYU_PICX_DB.prepare(
@@ -1083,7 +1089,9 @@ adminRoutes.openapi(getMeStatsRoute, async (c) => {
       c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
         .bind(user.login)
         .first<{ count: number }>(),
-      c.env.MUYU_PICX_DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare(
+        'SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?',
+      )
         .bind(user.login)
         .first<{ total: number }>(),
       c.env.MUYU_PICX_DB.prepare(

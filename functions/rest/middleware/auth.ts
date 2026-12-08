@@ -341,7 +341,11 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
     const jwtUser = payload as unknown as User;
 
     // 从 D1 加载用户权限
-    const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, jwtUser.login, c.env.ADMIN_USERS);
+    const permissions = await loadUserPermissions(
+      c.env.MUYU_PICX_DB,
+      jwtUser.login,
+      c.env.ADMIN_USERS,
+    );
 
     // 合并用户信息和权限
     const user: User = {
