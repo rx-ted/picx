@@ -14,8 +14,7 @@ backup/
 .env.*.local
 !.env.example
 
-# Wrangler actual config (contains real IDs/vars/secrets; do not commit)
-wrangler.jsonc
+# Wrangler local/private configs
 wrangler.toml
 
 # Generated OpenAPI spec

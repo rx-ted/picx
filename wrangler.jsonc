@@ -1,0 +1,53 @@
+{
+  // Actual runtime config (gitignored). Keep real IDs/vars/secrets here.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "muyu-picx",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/rest",
+      "/rest/*"
+    ],
+    "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    "BASE_URL": "https://picx.19981204.xyz",
+    "GITHUB_CLIENT_ID": "Iv23liIPDKmYSHVFfGxP",
+    "GITHUB_OWNER": "*",
+    "ADMIN_USERS": "rx-ted,gjy.18sui@gmail.com",
+    "ALLOW_TOKEN_LOGIN": "true",
+    "API_DOCS_ENABLED": "true",
+    "STEAM_LOGIN_ENABLED": "flase",
+    "GOOGLE_LOGIN_ENABLED": "true",
+    "GOOGLE_CLIENT_ID": "799081688993-at83b3cjqf3tva6mkk1c2kffolocggr9.apps.googleusercontent.com",
+    "STORAGE_TYPE": "R2",
+    "HF_REPO": "",
+    "GITLAB_CLIENT_ID": "",
+  },
+  "d1_databases": [
+    {
+      "binding": "MUYU_PICX_DB",
+      "database_name": "picx-db",
+      "database_id": "395defd2-7a23-46fa-9aab-b8513cfe5ec5",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MUYU_PICX_R2_BUCKET",
+      "bucket_name": "r2-img"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "MUYU_PICX_CACHE",
+      "id": "aded3d10b5f2441ea1488b9805960fbf"
+    }
+  ]
+}

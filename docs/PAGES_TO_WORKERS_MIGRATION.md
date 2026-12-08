@@ -128,7 +128,8 @@ roim-picx/
 ├── tests/
 │
 ├── wrangler.example.jsonc        # 配置模板（提交）
-├── wrangler.jsonc                # 实际运行配置（不提交）
+├── wrangler.jsonc                # 部署配置（提交，不含 secrets）
+├── .dev.vars                     # 本地 secrets（不提交）
 ├── vite.config.mts
 ├── tsconfig.json
 ├── package.json
@@ -331,17 +332,11 @@ Workers Static Assets 和 Vite Plugin 的配置细节可参考 Cloudflare 官方
 
 ### **配置文件约定（推荐）**
 
-- `wrangler.example.jsonc`：公开模板（**提交**到 GitHub，不含真实密钥/真实资源 ID）
-- `wrangler.jsonc`：实际运行配置（**不提交**，放入 `.gitignore`）
+- `wrangler.jsonc`：**可提交**（包含绑定/资源 ID/非敏感 vars；**不含 secrets**）
+- `wrangler.example.jsonc`：模板参考（提交）
+- `.dev.vars`：本地 secrets（**不提交**）
 
-使用方式：
-
-```bash
-cp wrangler.example.jsonc wrangler.jsonc
-# 然后填写真实的 database_id / bucket_name / kv id / vars / secrets(本地)
-```
-
-> 说明：`wrangler.jsonc` 被 gitignore 后，Cloudflare Git 集成构建若需要仓库内配置，请在 Cloudflare Dashboard 侧配置绑定/变量，或按你的部署流程提供配置；本项目代码侧默认读取 `wrangler.jsonc`（不存在时回退到 `wrangler.example.jsonc`，仅用于本地构建/模板场景）。
+> 说明：Cloudflare CI/构建需要仓库内可用的 `wrangler.jsonc` 来识别绑定配置，因此 `wrangler.jsonc` 应提交“无密钥版本”；敏感值放 `.dev.vars`（本地）或 Cloudflare Dashboard/`wrangler secret put`（线上）。
 
 ### **生产 Secret**
 
@@ -559,21 +554,18 @@ export type AppEnv = {
 **本地开发 / 预览**
 
 ```bash
-pnpm dev       # 本地开发（HMR + Worker Runtime）
-pnpm preview   # 本地构建 + 预览
+pnpm dev       # 本地开发（wrangler dev）
+pnpm build     # 构建
 ```
 
-- 默认使用 `wrangler.jsonc`（实际配置，不提交）。
-- 若本地没有 `wrangler.jsonc`，Vite 配置会回退到 `wrangler.example.jsonc`（仅模板，便于构建验证）。
+- `wrangler.jsonc` 为仓库内配置（无 secrets，可提交）。
+- 本地 secrets 放 `.dev.vars`（不提交）；线上 secrets 用 Dashboard / `wrangler secret put`。
 
 **部署**
 
 ```bash
 pnpm deploy
 ```
-
-- 使用 Wrangler 默认配置（`wrangler.jsonc`）。
-- Cloudflare 侧的绑定/Secrets 按你的部署方式在 Dashboard 或 CLI 中配置。
 
 
 **关于本地与生产资源隔离：** 不建议为了方便开发而直接把本地开发绑定到生产 D1/R2/KV。应优先创建本地模拟资源；需要验证真实 OAuth 或存储行为时，再单独建立 staging 环境，避免测试误删生产图片。
@@ -669,30 +661,27 @@ pnpm db:migrate:remote
 
 ## **12.&#x20;**`.gitignore`**&#x20;调整**
 
-建议按“模板提交、实际配置不提交”的原则整理：
-
 ```gitignore
 node_modules/
 dist/
 .wrangler/
 
-# 实际 Wrangler 配置（不提交）
-wrangler.jsonc
-wrangler.toml
-
-# 兼容旧本地文件（如历史遗留）
+# 本地 secrets（不提交）
 .dev.vars
 .dev.vars.*
 .env
 .env.*
 !.env.example
+
+# Wrangler 本地/临时文件
+wrangler.toml
 ```
 
 注意：
 
-- 提交 `wrangler.example.jsonc`（模板），不要提交 `wrangler.jsonc`（实际配置）。
-- 不要忽略 `worker-configuration.d.ts`（如果选择将生成的类型文件纳入 Git）。
-- 生产敏感值通过 Cloudflare Dashboard 或 Wrangler Secret 管理，不写入仓库。
+- `wrangler.jsonc` **可提交**（仅绑定/非敏感 vars，不含 secrets）。
+- `wrangler.example.jsonc` 可作为模板提交。
+- 生产/本地敏感值通过 `.dev.vars`（本地）或 Cloudflare Dashboard / `wrangler secret put`（线上）管理。
 
 可以在 `wrangler.jsonc` 中进一步声明必需的 Secret：
 
@@ -818,8 +807,8 @@ wrangler.toml
 | Database           | D1                          |
 | Object Storage     | R2                          |
 | Cache / Session    | KV                          |
-| Configuration      | `wrangler.example.jsonc`（模板，提交） + `wrangler.jsonc`（实际配置，不提交） |
-| Local Config       | `wrangler.jsonc`（不提交） |
+| Configuration      | `wrangler.jsonc`（提交，无 secrets） + `wrangler.example.jsonc`（模板） |
+| Local Secrets      | `.dev.vars`（不提交） |
 | Production Secrets | Cloudflare Dashboard / Wrangler Secret |
 | Deployment         | `wrangler deploy` / Cloudflare Git 集成（按实际部署方式） |
 | API Documentation  | OpenAPI Schema              |

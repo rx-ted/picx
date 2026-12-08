@@ -3,9 +3,8 @@ import vue from '@vitejs/plugin-vue';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import fs from 'node:fs';
 
-// Prefer wrangler.jsonc (local/real). For CI, either commit a sanitized wrangler.jsonc
-// (no secrets) or pass WRANGLER_CONFIG explicitly. Avoid silent fallback to example,
-// which can bake placeholder bindings into deploy output.
+// wrangler.jsonc is committed (sanitized, no secrets). Local secrets go in .dev.vars (gitignored).
+// WRANGLER_CONFIG can override for special cases.
 const wranglerConfig = process.env.WRANGLER_CONFIG || './wrangler.jsonc';
 
 // https://vitejs.dev/config/
