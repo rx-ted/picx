@@ -3,12 +3,10 @@ import vue from '@vitejs/plugin-vue';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import fs from 'node:fs';
 
-// wrangler.jsonc is the real (local/private) config and is gitignored.
-// wrangler.example.jsonc is the committed template for CI/Cloudflare Builds.
-const defaultConfig = fs.existsSync('./wrangler.jsonc')
-  ? './wrangler.jsonc'
-  : './wrangler.example.jsonc';
-const wranglerConfig = process.env.WRANGLER_CONFIG || defaultConfig;
+// Prefer wrangler.jsonc (local/real). For CI, either commit a sanitized wrangler.jsonc
+// (no secrets) or pass WRANGLER_CONFIG explicitly. Avoid silent fallback to example,
+// which can bake placeholder bindings into deploy output.
+const wranglerConfig = process.env.WRANGLER_CONFIG || './wrangler.jsonc';
 
 // https://vitejs.dev/config/
 export default defineConfig({
