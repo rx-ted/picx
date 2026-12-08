@@ -1,6 +1,7 @@
 {
   "name": "roim-picx",
   "version": "1.0.1",
+  "packageManager": "pnpm@12.21.0",
   "scripts": {
     "dev": "wrangler dev",
     "build": "vite build",

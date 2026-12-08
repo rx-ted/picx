@@ -1,7 +1,7 @@
 {
   // Public template. Copy to wrangler.jsonc for local/real use (wrangler.jsonc is gitignored).
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "roim-picx",
+  "name": "muyu-picx",
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-08",
   "compatibility_flags": [
