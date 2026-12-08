@@ -1,9 +1,10 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
+import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { apiReference } from '@scalar/hono-api-reference';
 import { handle } from 'hono/cloudflare-pages';
 import { cors } from 'hono/cors';
-import { Fail } from './type';
+import { Fail, Ok } from './type';
 import type { AppEnv } from './middleware/auth';
+import { ApiErrorResponses, okJson } from './schemas/response';
 
 // Import route modules
 import authRoutes from './routes/auth';
@@ -51,6 +52,55 @@ app.openAPIRegistry.registerComponent('securitySchemes', 'AdminTokenAuth', {
 });
 
 app.use('*', cors());
+
+// Public runtime config (whitelist only, no secrets)
+const PublicConfigSchema = z.object({
+  appName: z.string(),
+  apiDocsEnabled: z.boolean(),
+  oauth: z.object({
+    github: z.object({
+      enabled: z.boolean(),
+      clientId: z.string(),
+    }),
+    google: z.object({
+      enabled: z.boolean(),
+      clientId: z.string(),
+    }),
+  }),
+});
+
+const getPublicConfigRoute = createRoute({
+  method: 'get',
+  path: '/config',
+  operationId: 'get_public_config',
+  tags: ['Auth'],
+  summary: 'Get public runtime config',
+  security: [],
+  responses: {
+    ...okJson(PublicConfigSchema, 'Public runtime config'),
+    ...ApiErrorResponses,
+  },
+});
+
+app.openapi(getPublicConfigRoute, async (c) => {
+  return c.json(
+    Ok({
+      appName: 'roim-picx',
+      apiDocsEnabled: c.env.API_DOCS_ENABLED !== 'false',
+      oauth: {
+        github: {
+          enabled: !!c.env.GITHUB_CLIENT_ID,
+          clientId: c.env.GITHUB_CLIENT_ID || '',
+        },
+        google: {
+          enabled: c.env.GOOGLE_LOGIN_ENABLED === 'true' && !!c.env.GOOGLE_CLIENT_ID,
+          clientId: c.env.GOOGLE_CLIENT_ID || '',
+        },
+      },
+    }),
+    200,
+  );
+});
 
 // OpenAPI documentation access control (default: enabled)
 app.use('/openapi.json', async (c, next) => {

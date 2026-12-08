@@ -125,8 +125,10 @@ const AuthUserSchema = z
 const AuthConfigSchema = z.object({
   allowTokenLogin: z.boolean(),
   githubLoginEnabled: z.boolean(),
+  githubClientId: z.string(),
   steamLoginEnabled: z.boolean(),
   googleLoginEnabled: z.boolean(),
+  googleClientId: z.string(),
   storageProviders: z.array(
     z.object({
       type: z.enum(['R2', 'HF']),
@@ -194,8 +196,10 @@ authRoutes.openapi(getAuthConfigRoute, async (c) => {
     Ok({
       allowTokenLogin: c.env.ALLOW_TOKEN_LOGIN === 'true',
       githubLoginEnabled: !!c.env.GITHUB_CLIENT_ID,
+      githubClientId: c.env.GITHUB_CLIENT_ID || '',
       steamLoginEnabled: c.env.STEAM_LOGIN_ENABLED === 'true' && !!c.env.STEAM_API_KEY,
       googleLoginEnabled: c.env.GOOGLE_LOGIN_ENABLED === 'true' && !!c.env.GOOGLE_CLIENT_ID,
+      googleClientId: c.env.GOOGLE_CLIENT_ID || '',
       // 存储平台配置
       storageProviders,
       defaultStorage,
@@ -237,7 +241,7 @@ authRoutes.openapi(githubLoginRoute, async (c) => {
   const clientId = c.env.GITHUB_CLIENT_ID;
   const clientSecret = c.env.GITHUB_CLIENT_SECRET;
   const owner = c.env.GITHUB_OWNER;
-  const authKey = c.env.PICX_AUTH_TOKEN;
+  const authKey = c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN;
 
   if (!clientId || !clientSecret || !authKey) {
     return c.json(Fail('GitHub auth or System Token not configured', 500), 500);
@@ -296,10 +300,10 @@ authRoutes.openapi(githubLoginRoute, async (c) => {
       return c.json(FailCode('Unauthorized GitHub User', StatusCode.NotAuth), 401);
     }
 
-    const permissions = await syncUserToDb(c.env.DB, userData, c.env.ADMIN_USERS);
+    const permissions = await syncUserToDb(c.env.MUYU_PICX_DB, userData, c.env.ADMIN_USERS);
 
     // Get token expiration from config
-    const configService = new ConfigService(c.env.DB);
+    const configService = new ConfigService(c.env.MUYU_PICX_DB);
     const expireDays = await configService.getTokenExpireDays();
     const exp = Math.floor(Date.now() / 1000) + expireDays * 24 * 60 * 60;
 
@@ -366,7 +370,7 @@ authRoutes.openapi(checkTokenRoute, async (c) => {
     token = token.substring(7);
   }
 
-  const authKey = c.env.PICX_AUTH_TOKEN;
+  const authKey = c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN;
   if (!authKey) {
     return c.json(Ok(false), 200);
   }
@@ -380,10 +384,10 @@ authRoutes.openapi(checkTokenRoute, async (c) => {
 
     try {
       // 获取或创建系统用户
-      const systemUser = await getOrCreateSystemUser(c.env.DB);
+      const systemUser = await getOrCreateSystemUser(c.env.MUYU_PICX_DB);
 
       // Get token expiration from config
-      const configService = new ConfigService(c.env.DB);
+      const configService = new ConfigService(c.env.MUYU_PICX_DB);
       const expireDays = await configService.getTokenExpireDays();
       const exp = Math.floor(Date.now() / 1000) + expireDays * 24 * 60 * 60;
 
@@ -403,7 +407,7 @@ authRoutes.openapi(checkTokenRoute, async (c) => {
 
       // 记录登录日志
       try {
-        await c.env.DB.prepare(
+        await c.env.MUYU_PICX_DB.prepare(
           `INSERT INTO audit_logs (user_id, user_login, action, details) 
                      VALUES (?, ?, 'login', ?)`,
         )
@@ -557,10 +561,10 @@ authRoutes.openapi(steamCallbackRoute, async (c) => {
     }
 
     // 同步用户到 D1 数据库
-    const permissions = await syncSteamUserToDb(c.env.DB, player, c.env.ADMIN_USERS);
+    const permissions = await syncSteamUserToDb(c.env.MUYU_PICX_DB, player, c.env.ADMIN_USERS);
 
     // Get token expiration from config
-    const configService = new ConfigService(c.env.DB);
+    const configService = new ConfigService(c.env.MUYU_PICX_DB);
     const expireDays = await configService.getTokenExpireDays();
     const exp = Math.floor(Date.now() / 1000) + expireDays * 24 * 60 * 60;
 
@@ -576,7 +580,7 @@ authRoutes.openapi(steamCallbackRoute, async (c) => {
     };
 
     // 签发 JWT Token
-    const token = await sign(userPayload, c.env.PICX_AUTH_TOKEN, 'HS256');
+    const token = await sign(userPayload, c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN, 'HS256');
 
     // 重定向到前端，带上 token 参数
     return c.redirect(
@@ -804,7 +808,7 @@ authRoutes.openapi(googleLoginRoute, async (c) => {
   const state = crypto.randomUUID();
 
   // Store state for CSRF protection
-  await c.env.XK.put(`google_state:${state}`, '1', { expirationTtl: 600 });
+  await c.env.MUYU_PICX_CACHE.put(`google_state:${state}`, '1', { expirationTtl: 600 });
 
   const params = new URLSearchParams({
     client_id: c.env.GOOGLE_CLIENT_ID,
@@ -863,11 +867,11 @@ authRoutes.openapi(googleCallbackRoute, async (c) => {
   }
 
   // Verify state
-  const storedState = await c.env.XK.get(`google_state:${state}`);
+  const storedState = await c.env.MUYU_PICX_CACHE.get(`google_state:${state}`);
   if (!storedState) {
     return c.redirect(`${frontendUrl}/auth?error=invalid_state`);
   }
-  await c.env.XK.delete(`google_state:${state}`);
+  await c.env.MUYU_PICX_CACHE.delete(`google_state:${state}`);
 
   try {
     // Exchange code for tokens
@@ -915,7 +919,7 @@ authRoutes.openapi(googleCallbackRoute, async (c) => {
     }>();
 
     // Sync user to database
-    const dbUserData = await syncGoogleUserToDb(c.env.DB, googleUser, c.env.ADMIN_USERS);
+    const dbUserData = await syncGoogleUserToDb(c.env.MUYU_PICX_DB, googleUser, c.env.ADMIN_USERS);
 
     // Create JWT token
     const login = `google_${googleUser.id}`;
@@ -932,7 +936,7 @@ authRoutes.openapi(googleCallbackRoute, async (c) => {
     };
 
     // Get token expiration from config
-    const configService = new ConfigService(c.env.DB);
+    const configService = new ConfigService(c.env.MUYU_PICX_DB);
     const expireDays = await configService.getTokenExpireDays();
 
     const jwtPayload = {
@@ -940,7 +944,7 @@ authRoutes.openapi(googleCallbackRoute, async (c) => {
       exp: Math.floor(Date.now() / 1000) + expireDays * 24 * 60 * 60,
     };
 
-    const token = await sign(jwtPayload, c.env.PICX_AUTH_TOKEN);
+    const token = await sign(jwtPayload, c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN);
 
     return c.redirect(
       `${frontendUrl}/auth?google_token=${encodeURIComponent(token)}&google_user=${encodeURIComponent(JSON.stringify(user))}`,

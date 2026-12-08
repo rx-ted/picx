@@ -56,7 +56,7 @@ npx wrangler d1 execute picx-db --file=./migrations/0001_init.sql
   "compatibility_date": "2024-01-01",
   "d1_databases": [
     {
-      "binding": "DB",
+      "binding": "MUYU_PICX_DB",
       "database_name": "picx-db",
       "database_id": "your-database-id"
     }

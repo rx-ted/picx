@@ -7,7 +7,9 @@ declare module '*.vue' {
 }
 
 interface ImportMetaEnv {
-  readonly VITE_APP_API_URL: string;
+  // Transitional Vite vars (prefer same-origin + /rest/config at runtime).
+  readonly VITE_APP_API_URL?: string;
+  readonly VITE_GITHUB_CLIENT_ID?: string;
 }
 
 interface ImportMeta {

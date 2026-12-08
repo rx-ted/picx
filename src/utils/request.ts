@@ -124,8 +124,10 @@ export interface StorageProvider {
 export interface AuthConfig {
   allowTokenLogin: boolean;
   githubLoginEnabled: boolean;
+  githubClientId?: string;
   steamLoginEnabled: boolean;
   googleLoginEnabled: boolean;
+  googleClientId?: string;
   storageProviders: StorageProvider[];
   defaultStorage: 'R2' | 'HF';
 }

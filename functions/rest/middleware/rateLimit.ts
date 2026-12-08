@@ -49,7 +49,7 @@ export const rateLimitKV = (config: Partial<RateLimitConfig> = {}) => {
 
     try {
       // Get current count from KV
-      const currentCount = await c.env.XK.get(key);
+      const currentCount = await c.env.MUYU_PICX_CACHE.get(key);
       const count = currentCount ? parseInt(currentCount, 10) : 0;
 
       if (count >= limit) {
@@ -58,7 +58,7 @@ export const rateLimitKV = (config: Partial<RateLimitConfig> = {}) => {
       }
 
       // Increment counter with TTL
-      await c.env.XK.put(key, String(count + 1), {
+      await c.env.MUYU_PICX_CACHE.put(key, String(count + 1), {
         expirationTtl: windowSeconds,
       });
 

@@ -33,7 +33,7 @@ const getUploadRoute = createRoute({
 
 settingsRoutes.openapi(getUploadRoute, async (c) => {
   try {
-    const service = new ConfigService(c.env.DB);
+    const service = new ConfigService(c.env.MUYU_PICX_DB);
     const config = await service.getUploadConfig();
     return c.json(Ok(config), 200);
   } catch (e) {
@@ -73,7 +73,7 @@ settingsRoutes.openapi(updateUploadRoute, async (c) => {
       return c.json(Fail('Invalid config format', 400), 400);
     }
 
-    const service = new ConfigService(c.env.DB);
+    const service = new ConfigService(c.env.MUYU_PICX_DB);
     const success = await service.updateUploadConfig(config);
 
     if (success) {
@@ -102,7 +102,7 @@ const getTokenExpireRoute = createRoute({
 
 settingsRoutes.openapi(getTokenExpireRoute, async (c) => {
   try {
-    const service = new ConfigService(c.env.DB);
+    const service = new ConfigService(c.env.MUYU_PICX_DB);
     const days = await service.getTokenExpireDays();
     return c.json(Ok({ days }), 200);
   } catch (e) {
@@ -141,7 +141,7 @@ settingsRoutes.openapi(updateTokenExpireRoute, async (c) => {
       return c.json(Fail('Invalid days value', 400), 400);
     }
 
-    const service = new ConfigService(c.env.DB);
+    const service = new ConfigService(c.env.MUYU_PICX_DB);
     const success = await service.updateTokenExpireDays(days);
     if (success) {
       return c.json(Ok({ days }), 200);

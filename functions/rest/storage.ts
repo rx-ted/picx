@@ -593,12 +593,12 @@ export function getStorageProvider(c: any): StorageProvider {
   if (storageType === 'HF' && c.env.HF_TOKEN && c.env.HF_REPO) {
     return new HFStorageProvider(c.env.HF_TOKEN, c.env.HF_REPO, c.env.BASE_URL);
   }
-  return new R2StorageProvider(c.env.PICX, c.env.BASE_URL);
+  return new R2StorageProvider(c.env.MUYU_PICX_R2_BUCKET, c.env.BASE_URL);
 }
 
 export function getProviderByType(c: any, type: 'R2' | 'HF'): StorageProvider {
   if (type === 'HF' && c.env.HF_TOKEN && c.env.HF_REPO) {
     return new HFStorageProvider(c.env.HF_TOKEN, c.env.HF_REPO, c.env.BASE_URL);
   }
-  return new R2StorageProvider(c.env.PICX, c.env.BASE_URL);
+  return new R2StorageProvider(c.env.MUYU_PICX_R2_BUCKET, c.env.BASE_URL);
 }

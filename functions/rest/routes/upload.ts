@@ -167,7 +167,7 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
     const file = item as File;
     const fileType = file.type;
     // checkFileType is now async and needs DB
-    if (!(await checkFileType(fileType, c.env.DB))) {
+    if (!(await checkFileType(fileType, c.env.MUYU_PICX_DB))) {
       errs.push(`${fileType} not support.`);
       continue;
     }
@@ -189,7 +189,7 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
 
     // Fallback or default filename generation
     if (!filename) {
-      filename = await getFileName(fileType, time, c.env.DB);
+      filename = await getFileName(fileType, time, c.env.MUYU_PICX_DB);
     }
 
     const fullPath = customPath + filename;
@@ -231,14 +231,14 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
     if (object?.key) {
       const finalSize = object.size || file.size;
       // 存储删除token
-      await c.env.XK.put(`del:${delToken}`, object.key);
+      await c.env.MUYU_PICX_CACHE.put(`del:${delToken}`, object.key);
 
       // 同步图片信息到 D1 数据库
       if (user) {
         console.log(`[Upload] Syncing to DB - key: ${object.key}, user_login: ${user.login}`);
         const tagsJson = tags.length > 0 ? JSON.stringify(tags) : null;
         c.executionCtx.waitUntil(
-          c.env.DB.prepare(
+          c.env.MUYU_PICX_DB.prepare(
             `INSERT INTO images (key, user_id, user_login, original_name, size, mime_type, folder, expires_at, storage_type, tags, nsfw, nsfw_score, is_private, private_password_hash) 
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
@@ -264,7 +264,7 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
                 `[Upload] Image inserted to DB successfully - key: ${object.key}, meta: ${JSON.stringify(result.meta)}`,
               );
               // 更新用户统计
-              return c.env.DB.prepare(
+              return c.env.MUYU_PICX_DB.prepare(
                 `UPDATE users SET 
                                 storage_used = storage_used + ?, 
                                 upload_count = upload_count + 1 
@@ -278,7 +278,7 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
                 `[Upload] User stats updated - login: ${user.login}, meta: ${JSON.stringify(result.meta)}`,
               );
               // 记录上传审计日志
-              return c.env.DB.prepare(
+              return c.env.MUYU_PICX_DB.prepare(
                 `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
                              VALUES (?, ?, 'upload', ?, ?)`,
               )
@@ -303,21 +303,21 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
               // We do this check inside waitUntil to not block response,
               // but ideally we should verify before uploading if strict.
               // For UX speed, we do it here. If invalid, it just won't associate.
-              const album = await c.env.DB.prepare(
+              const album = await c.env.MUYU_PICX_DB.prepare(
                 'SELECT id FROM albums WHERE id = ? AND user_id = ?',
               )
                 .bind(albumId, user.id)
                 .first();
 
               if (album) {
-                await c.env.DB.prepare(
+                await c.env.MUYU_PICX_DB.prepare(
                   `INSERT OR IGNORE INTO album_images (album_id, image_key, image_url, added_at) VALUES (?, ?, ?, ?)`,
                 )
                   .bind(album.id, object.key, storage.getPublicUrl(object.key), time)
                   .run();
 
                 // Update album updated_at
-                await c.env.DB.prepare('UPDATE albums SET updated_at = ? WHERE id = ?')
+                await c.env.MUYU_PICX_DB.prepare('UPDATE albums SET updated_at = ? WHERE id = ?')
                   .bind(time, album.id)
                   .run();
                 console.log(`[Upload] Linked image ${object.key} to album ${album.id}`);

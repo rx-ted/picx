@@ -102,15 +102,15 @@ imageRoutes.openapi(listRoute, async (c) => {
   if (token) {
     if (token.startsWith('Bearer ')) token = token.substring(7);
     try {
-      if (token === c.env.PICX_AUTH_TOKEN) {
+      if (token === c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN) {
         isAdminToken = true;
-        const systemUser = await getOrCreateSystemUser(c.env.DB);
+        const systemUser = await getOrCreateSystemUser(c.env.MUYU_PICX_DB);
         c.set('user', systemUser);
         user = systemUser;
       } else {
-        const payload = await verify(token, c.env.PICX_AUTH_TOKEN, 'HS256');
+        const payload = await verify(token, c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN, 'HS256');
         const jwtUser = payload as unknown as User;
-        const permissions = await loadUserPermissions(c.env.DB, jwtUser.login, c.env.ADMIN_USERS);
+        const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, jwtUser.login, c.env.ADMIN_USERS);
         user = { ...jwtUser, ...permissions };
         c.set('user', user);
       }
@@ -188,10 +188,10 @@ imageRoutes.openapi(listRoute, async (c) => {
 
     // 执行查询
     const [result, countResult] = await Promise.all([
-      c.env.DB.prepare(query)
+      c.env.MUYU_PICX_DB.prepare(query)
         .bind(...params)
         .all(),
-      c.env.DB.prepare(countQuery)
+      c.env.MUYU_PICX_DB.prepare(countQuery)
         .bind(...countParams)
         .first<{ total: number }>(),
     ]);
@@ -246,7 +246,7 @@ imageRoutes.openapi(listRoute, async (c) => {
         folderParams = [user.login, `${folder}%`, folder];
       }
 
-      const folderResult = await c.env.DB.prepare(folderQuery)
+      const folderResult = await c.env.MUYU_PICX_DB.prepare(folderQuery)
         .bind(...folderParams)
         .all();
 
@@ -333,7 +333,7 @@ imageRoutes.openapi(updateTagsRoute, async (c) => {
       : [];
 
     // 检查图片是否存在，以及用户是否有权限修改
-    const image = await c.env.DB.prepare('SELECT user_login FROM images WHERE key = ?')
+    const image = await c.env.MUYU_PICX_DB.prepare('SELECT user_login FROM images WHERE key = ?')
       .bind(data.key)
       .first<{ user_login: string }>();
 
@@ -350,7 +350,7 @@ imageRoutes.openapi(updateTagsRoute, async (c) => {
 
     // 更新标签
     const tagsJson = tags.length > 0 ? JSON.stringify(tags) : null;
-    await c.env.DB.prepare('UPDATE images SET tags = ? WHERE key = ?')
+    await c.env.MUYU_PICX_DB.prepare('UPDATE images SET tags = ? WHERE key = ?')
       .bind(tagsJson, data.key)
       .run();
 
@@ -397,7 +397,7 @@ imageRoutes.openapi(renameRoute, async (c) => {
     }
 
     // 获取图片详情以确定存储方式
-    const img = await c.env.DB.prepare('SELECT * FROM images WHERE key = ?')
+    const img = await c.env.MUYU_PICX_DB.prepare('SELECT * FROM images WHERE key = ?')
       .bind(data.oldKey)
       .first<DbImage>();
 
@@ -422,7 +422,7 @@ imageRoutes.openapi(renameRoute, async (c) => {
 
     // 同步更新 D1 数据库
     c.executionCtx.waitUntil(
-      c.env.DB.prepare('UPDATE images SET key = ? WHERE key = ?')
+      c.env.MUYU_PICX_DB.prepare('UPDATE images SET key = ? WHERE key = ?')
         .bind(data.newKey, data.oldKey)
         .run()
         .catch((e) => console.error('Failed to update image key in DB:', e)),
@@ -432,7 +432,7 @@ imageRoutes.openapi(renameRoute, async (c) => {
     const user = c.get('user') as User | undefined;
     if (user) {
       c.executionCtx.waitUntil(
-        c.env.DB.prepare(
+        c.env.MUYU_PICX_DB.prepare(
           `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
                      VALUES (?, ?, 'rename', ?, ?)`,
         )
@@ -462,7 +462,7 @@ imageRoutes.openapi(renameRoute, async (c) => {
  */
 async function deleteImageFromDb(c: any, key: string): Promise<void> {
   try {
-    const db = c.env.DB;
+    const db = c.env.MUYU_PICX_DB;
     // 获取图片信息用于更新用户统计
     const image = await db
       .prepare('SELECT user_login, size, storage_type FROM images WHERE key = ?')
@@ -560,7 +560,7 @@ imageRoutes.openapi(deleteImagesRoute, async (c) => {
         // 记录审计日志
         if (user) {
           c.executionCtx.waitUntil(
-            c.env.DB.prepare(
+            c.env.MUYU_PICX_DB.prepare(
               `INSERT INTO audit_logs (user_id, user_login, action, target_key) 
                              VALUES (?, ?, 'delete', ?)`,
             )
@@ -607,13 +607,13 @@ imageRoutes.openapi(delInfoRoute, async (c) => {
   if (!token) {
     return c.json(Fail('token is required', 400), 400);
   }
-  const key = await c.env.XK.get(`del:${token}`);
+  const key = await c.env.MUYU_PICX_CACHE.get(`del:${token}`);
   if (!key) {
     return c.json(Fail('Invalid or expired deletion link', 404), 404);
   }
 
   // 获取图片详情
-  const img = await c.env.DB.prepare('SELECT * FROM images WHERE key = ?')
+  const img = await c.env.MUYU_PICX_DB.prepare('SELECT * FROM images WHERE key = ?')
     .bind(key)
     .first<DbImage>();
   if (!img) {
@@ -659,14 +659,14 @@ imageRoutes.openapi(delImageRoute, async (c) => {
   if (!token) {
     return c.json(Fail('token is required', 400), 400);
   }
-  const key = await c.env.XK.get(`del:${token}`);
+  const key = await c.env.MUYU_PICX_CACHE.get(`del:${token}`);
   if (!key) {
     return c.json(Fail('Invalid or expired deletion link', 404), 404);
   }
 
   try {
     await deleteImageFromDb(c, key);
-    await c.env.XK.delete(`del:${token}`);
+    await c.env.MUYU_PICX_CACHE.delete(`del:${token}`);
     return c.json(Ok('Delete success'), 200);
   } catch (e) {
     return c.json(Fail(`Delete failed: ${(e as Error).message}`, 500), 500);
@@ -709,7 +709,7 @@ imageRoutes.openapi(setPrivateRoute, async (c) => {
   if (!key || !password) return c.json(Fail('Missing key or password', 400), 400);
 
   // Verify ownership
-  const img = await c.env.DB.prepare('SELECT user_login FROM images WHERE key = ?')
+  const img = await c.env.MUYU_PICX_DB.prepare('SELECT user_login FROM images WHERE key = ?')
     .bind(key)
     .first<{ user_login: string }>();
 
@@ -720,7 +720,7 @@ imageRoutes.openapi(setPrivateRoute, async (c) => {
 
   const hashHex = await hashPassword(password);
 
-  await c.env.DB.prepare(
+  await c.env.MUYU_PICX_DB.prepare(
     'UPDATE images SET is_private = 1, private_password_hash = ? WHERE key = ?',
   )
     .bind(hashHex, key)
@@ -764,7 +764,7 @@ imageRoutes.openapi(removePrivateRoute, async (c) => {
   if (!key) return c.json(Fail('Missing key', 400), 400);
 
   // Verify ownership
-  const img = await c.env.DB.prepare('SELECT user_login FROM images WHERE key = ?')
+  const img = await c.env.MUYU_PICX_DB.prepare('SELECT user_login FROM images WHERE key = ?')
     .bind(key)
     .first<{ user_login: string }>();
 
@@ -773,7 +773,7 @@ imageRoutes.openapi(removePrivateRoute, async (c) => {
     return c.json(Fail('Permission denied', 403), 403);
   }
 
-  await c.env.DB.prepare(
+  await c.env.MUYU_PICX_DB.prepare(
     'UPDATE images SET is_private = 0, private_password_hash = NULL WHERE key = ?',
   )
     .bind(key)
@@ -813,7 +813,7 @@ imageRoutes.openapi(unlockRoute, async (c) => {
   const { key, password } = (await c.req.json()) as { key: string; password: string };
   if (!key || !password) return c.json(Fail('Missing key or password', 400), 400);
 
-  const img = await c.env.DB.prepare(
+  const img = await c.env.MUYU_PICX_DB.prepare(
     'SELECT private_password_hash FROM images WHERE key = ? AND is_private = 1',
   )
     .bind(key)
@@ -831,7 +831,7 @@ imageRoutes.openapi(unlockRoute, async (c) => {
 
   const unlockToken = crypto.randomUUID();
   const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-  await c.env.XK.put(`unlock:${unlockToken}`, JSON.stringify({ key, expires_at: expiresAt }), {
+  await c.env.MUYU_PICX_CACHE.put(`unlock:${unlockToken}`, JSON.stringify({ key, expires_at: expiresAt }), {
     expirationTtl: 7 * 24 * 60 * 60,
   });
 
@@ -937,7 +937,7 @@ imageRoutes.openapi(getImageRoute, async (c) => {
   }
 
   // 获取图片信息以确定存储
-  const img = await c.env.DB.prepare('SELECT * FROM images WHERE key = ?')
+  const img = await c.env.MUYU_PICX_DB.prepare('SELECT * FROM images WHERE key = ?')
     .bind(id)
     .first<DbImage>();
   if (!img) {
@@ -950,7 +950,7 @@ imageRoutes.openapi(getImageRoute, async (c) => {
     const authHeader = c.req.header('Authorization');
     if (authHeader) {
       try {
-        const authKey = c.env.PICX_AUTH_TOKEN;
+        const authKey = c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN;
         let token = authHeader;
         if (token.startsWith('Bearer ')) token = token.substring(7);
         if (token === authKey) {
@@ -969,7 +969,7 @@ imageRoutes.openapi(getImageRoute, async (c) => {
     const unlockToken = c.req.query('unlock');
     let isValidUnlock = false;
     if (unlockToken) {
-      const stored = await c.env.XK.get(`unlock:${unlockToken}`);
+      const stored = await c.env.MUYU_PICX_CACHE.get(`unlock:${unlockToken}`);
       if (stored) {
         try {
           const data = JSON.parse(stored) as { key: string; expires_at: number };
@@ -1014,14 +1014,14 @@ imageRoutes.openapi(getImageRoute, async (c) => {
         const country = cf?.country || null;
         const city = cf?.city || null;
 
-        await c.env.DB.prepare(
+        await c.env.MUYU_PICX_DB.prepare(
           `INSERT INTO image_stats (image_key, referer, user_agent, country, city) 
                  VALUES (?, ?, ?, ?, ?)`,
         )
           .bind(id, referer, userAgent, country, city)
           .run();
 
-        await c.env.DB.prepare('UPDATE images SET view_count = view_count + 1 WHERE key = ?')
+        await c.env.MUYU_PICX_DB.prepare('UPDATE images SET view_count = view_count + 1 WHERE key = ?')
           .bind(id)
           .run();
       } catch (e) {

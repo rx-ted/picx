@@ -214,10 +214,10 @@ adminRoutes.openapi(listUsersRoute, async (c) => {
     query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
 
     const [listResult, countResult] = await Promise.all([
-      c.env.DB.prepare(query)
+      c.env.MUYU_PICX_DB.prepare(query)
         .bind(...params, limit, offset)
         .all(),
-      c.env.DB.prepare(countQuery)
+      c.env.MUYU_PICX_DB.prepare(countQuery)
         .bind(...params)
         .first<{ count: number }>(),
     ]);
@@ -274,7 +274,7 @@ adminRoutes.openapi(getUserRoute, async (c) => {
   const login = c.req.param('login');
 
   try {
-    const user = await c.env.DB.prepare('SELECT * FROM users WHERE login = ?')
+    const user = await c.env.MUYU_PICX_DB.prepare('SELECT * FROM users WHERE login = ?')
       .bind(login)
       .first<DbUser>();
 
@@ -340,7 +340,7 @@ adminRoutes.openapi(setUserViewAllRoute, async (c) => {
   const { grant } = await c.req.json<{ grant: boolean }>();
 
   try {
-    const result = await c.env.DB.prepare('UPDATE users SET can_view_all = ? WHERE login = ?')
+    const result = await c.env.MUYU_PICX_DB.prepare('UPDATE users SET can_view_all = ? WHERE login = ?')
       .bind(grant ? 1 : 0, login)
       .run();
 
@@ -350,7 +350,7 @@ adminRoutes.openapi(setUserViewAllRoute, async (c) => {
 
     // 记录审计日志
     const adminUser = c.get('user') as User | undefined;
-    await c.env.DB.prepare(
+    await c.env.MUYU_PICX_DB.prepare(
       `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
              VALUES (?, ?, ?, ?, ?)`,
     )
@@ -409,7 +409,7 @@ adminRoutes.openapi(setUserRoleRoute, async (c) => {
   }
 
   try {
-    const result = await c.env.DB.prepare(
+    const result = await c.env.MUYU_PICX_DB.prepare(
       'UPDATE users SET role = ?, can_view_all = ? WHERE login = ?',
     )
       .bind(role, role === 'admin' ? 1 : 0, login)
@@ -421,7 +421,7 @@ adminRoutes.openapi(setUserRoleRoute, async (c) => {
 
     // 记录审计日志
     const adminUser = c.get('user') as User | undefined;
-    await c.env.DB.prepare(
+    await c.env.MUYU_PICX_DB.prepare(
       `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
              VALUES (?, ?, ?, ?, ?)`,
     )
@@ -480,7 +480,7 @@ adminRoutes.openapi(setUserQuotaRoute, async (c) => {
   }
 
   try {
-    const result = await c.env.DB.prepare('UPDATE users SET storage_quota = ? WHERE login = ?')
+    const result = await c.env.MUYU_PICX_DB.prepare('UPDATE users SET storage_quota = ? WHERE login = ?')
       .bind(quota, login)
       .run();
 
@@ -519,12 +519,12 @@ const getStatsRoute = createRoute({
 adminRoutes.openapi(getStatsRoute, async (c) => {
   try {
     const [userCount, imageCount, totalSize, recentUploads] = await Promise.all([
-      c.env.DB.prepare('SELECT COUNT(*) as count FROM users').first<{ count: number }>(),
-      c.env.DB.prepare('SELECT COUNT(*) as count FROM images').first<{ count: number }>(),
-      c.env.DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images').first<{
+      c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM users').first<{ count: number }>(),
+      c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM images').first<{ count: number }>(),
+      c.env.MUYU_PICX_DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images').first<{
         total: number;
       }>(),
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM images 
                  WHERE created_at >= datetime('now', '-7 days')`,
       ).first<{ count: number }>(),
@@ -570,18 +570,18 @@ adminRoutes.openapi(getUserStatsRoute, async (c) => {
 
   try {
     const [imageCount, totalSize, totalViews, recentUploads] = await Promise.all([
-      c.env.DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
         .bind(login)
         .first<{ count: number }>(),
-      c.env.DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
         .bind(login)
         .first<{ total: number }>(),
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         'SELECT COALESCE(SUM(view_count), 0) as total FROM images WHERE user_login = ?',
       )
         .bind(login)
         .first<{ total: number }>(),
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM images 
                  WHERE user_login = ? AND created_at >= datetime('now', '-7 days')`,
       )
@@ -667,10 +667,10 @@ adminRoutes.openapi(listAuditLogsRoute, async (c) => {
     query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
 
     const [result, countResult] = await Promise.all([
-      c.env.DB.prepare(query)
+      c.env.MUYU_PICX_DB.prepare(query)
         .bind(...params, limit, offset)
         .all(),
-      c.env.DB.prepare(countQuery)
+      c.env.MUYU_PICX_DB.prepare(countQuery)
         .bind(...params)
         .first<{ count: number }>(),
     ]);
@@ -723,28 +723,28 @@ adminRoutes.openapi(analyticsOverviewRoute, async (c) => {
   try {
     const [todayViews, weekViews, monthViews, topCountries, topReferers] = await Promise.all([
       // 今日访问
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM image_stats 
                  WHERE accessed_at >= datetime('now', '-1 day')`,
       ).first<{ count: number }>(),
       // 本周访问
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM image_stats 
                  WHERE accessed_at >= datetime('now', '-7 days')`,
       ).first<{ count: number }>(),
       // 本月访问
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM image_stats 
                  WHERE accessed_at >= datetime('now', '-30 days')`,
       ).first<{ count: number }>(),
       // 访问来源国家 Top 10
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT country, COUNT(*) as count FROM image_stats 
                  WHERE country IS NOT NULL AND accessed_at >= datetime('now', '-30 days')
                  GROUP BY country ORDER BY count DESC LIMIT 10`,
       ).all(),
       // 访问来源网站 Top 10
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT referer, COUNT(*) as count FROM image_stats 
                  WHERE referer IS NOT NULL AND accessed_at >= datetime('now', '-30 days')
                  GROUP BY referer ORDER BY count DESC LIMIT 10`,
@@ -786,7 +786,7 @@ const analyticsTrendRoute = createRoute({
 
 adminRoutes.openapi(analyticsTrendRoute, async (c) => {
   try {
-    const result = await c.env.DB.prepare(
+    const result = await c.env.MUYU_PICX_DB.prepare(
       `SELECT DATE(accessed_at) as date, COUNT(*) as count 
              FROM image_stats 
              WHERE accessed_at >= datetime('now', '-30 days')
@@ -829,7 +829,7 @@ adminRoutes.openapi(analyticsTopImagesRoute, async (c) => {
   const days = parseInt(c.req.query('days') || '30', 10);
 
   try {
-    const result = await c.env.DB.prepare(
+    const result = await c.env.MUYU_PICX_DB.prepare(
       `SELECT i.key, i.original_name, i.user_login, i.size, i.view_count,
                     COUNT(s.id) as recent_views
              FROM images i
@@ -891,9 +891,9 @@ adminRoutes.openapi(analyticsImageRoute, async (c) => {
   try {
     const [imageInfo, recentAccess, dailyTrend] = await Promise.all([
       // 图片基本信息
-      c.env.DB.prepare('SELECT * FROM images WHERE key = ?').bind(key).first(),
+      c.env.MUYU_PICX_DB.prepare('SELECT * FROM images WHERE key = ?').bind(key).first(),
       // 最近访问记录
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT accessed_at, referer, country, city, user_agent 
                  FROM image_stats WHERE image_key = ? 
                  ORDER BY accessed_at DESC LIMIT ?`,
@@ -901,7 +901,7 @@ adminRoutes.openapi(analyticsImageRoute, async (c) => {
         .bind(key, limit)
         .all(),
       // 每日访问趋势
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT DATE(accessed_at) as date, COUNT(*) as count 
                  FROM image_stats WHERE image_key = ? AND accessed_at >= datetime('now', '-30 days')
                  GROUP BY DATE(accessed_at) ORDER BY date ASC`,
@@ -957,7 +957,7 @@ adminRoutes.openapi(analyticsUserRoute, async (c) => {
   try {
     const [totalViews, topImages, recentActivity] = await Promise.all([
       // 总访问量
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM image_stats s
                  JOIN images i ON s.image_key = i.key
                  WHERE i.user_login = ?`,
@@ -965,7 +965,7 @@ adminRoutes.openapi(analyticsUserRoute, async (c) => {
         .bind(login)
         .first<{ count: number }>(),
       // 用户热门图片
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT i.key, i.original_name, i.view_count
                  FROM images i WHERE i.user_login = ?
                  ORDER BY i.view_count DESC LIMIT 10`,
@@ -973,7 +973,7 @@ adminRoutes.openapi(analyticsUserRoute, async (c) => {
         .bind(login)
         .all(),
       // 最近7天每日访问
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT DATE(s.accessed_at) as date, COUNT(*) as count 
                  FROM image_stats s
                  JOIN images i ON s.image_key = i.key
@@ -1080,18 +1080,18 @@ adminRoutes.openapi(getMeStatsRoute, async (c) => {
 
   try {
     const [imageCount, totalSize, totalViews, recentUploads] = await Promise.all([
-      c.env.DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
         .bind(user.login)
         .first<{ count: number }>(),
-      c.env.DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
         .bind(user.login)
         .first<{ total: number }>(),
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         'SELECT COALESCE(SUM(view_count), 0) as total FROM images WHERE user_login = ?',
       )
         .bind(user.login)
         .first<{ total: number }>(),
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM images 
                  WHERE user_login = ? AND created_at >= datetime('now', '-7 days')`,
       )
@@ -1157,7 +1157,7 @@ adminRoutes.openapi(syncR2ToD1Route, async (c) => {
     dryRun = body.dryRun === true;
 
     // 1. 获取 R2 文件列表 (包含元数据)
-    const list = await c.env.PICX.list({
+    const list = await c.env.MUYU_PICX_R2_BUCKET.list({
       limit,
       cursor,
       include: ['customMetadata', 'httpMetadata'],
@@ -1180,7 +1180,7 @@ adminRoutes.openapi(syncR2ToD1Route, async (c) => {
 
       try {
         // 检查数据库中是否已存在
-        const existing = await c.env.DB.prepare('SELECT 1 FROM images WHERE key = ?')
+        const existing = await c.env.MUYU_PICX_DB.prepare('SELECT 1 FROM images WHERE key = ?')
           .bind(key)
           .first();
 
@@ -1219,7 +1219,7 @@ adminRoutes.openapi(syncR2ToD1Route, async (c) => {
         }
 
         // 3. 插入到 D1
-        await c.env.DB.prepare(
+        await c.env.MUYU_PICX_DB.prepare(
           `INSERT INTO images (key, user_id, user_login, original_name, size, mime_type, folder, expires_at, created_at) 
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
@@ -1237,7 +1237,7 @@ adminRoutes.openapi(syncR2ToD1Route, async (c) => {
           .run();
 
         // 4. 更新用户信息 (同步统计信息)
-        await c.env.DB.prepare(
+        await c.env.MUYU_PICX_DB.prepare(
           `UPDATE users SET 
                         storage_used = storage_used + ?, 
                         upload_count = upload_count + 1 

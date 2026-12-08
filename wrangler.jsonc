@@ -1,53 +1,45 @@
 {
-  // Cloudflare Pages / Wrangler config (example/template).
-  // Copy to wrangler.local.jsonc or wrangler.prod.jsonc for real environments (do not commit).
-  "name": "roim-picx",
-  "account_id": "xxx",
+  // Cloudflare Pages / Wrangler config template (no secrets).
+  // Local secrets go in `.dev.vars` (not committed).
+  // If you need a private local override, use `wrangler.local.jsonc` (gitignored).
+  "name": "picx",
   "compatibility_date": "2024-11-01",
   "pages_build_output_dir": "dist",
-
   "vars": {
     "BASE_URL": "http://localhost:3000",
-    "PICX_AUTH_TOKEN": "4xVSYkCKw2ExbPNEaMPjCnaaOowU9sTf",
-    "GITHUB_CLIENT_ID": "xx",
-    "VITE_GITHUB_CLIENT_ID": "xx",
-    "GITHUB_CLIENT_SECRET": "xx",
+    "GITHUB_CLIENT_ID": "",
     "GITHUB_OWNER": "*",
-    "ADMIN_USERS": "xx",
+    "ADMIN_USERS": "",
     "ALLOW_TOKEN_LOGIN": "true",
     "API_DOCS_ENABLED": "true",
     "STEAM_LOGIN_ENABLED": "true",
-    "STEAM_API_KEY": "xxx",
     "GOOGLE_LOGIN_ENABLED": "true",
-    "GOOGLE_CLIENT_ID": "xx",
-    "GOOGLE_CLIENT_SECRET": "xxx",
-    "HF_TOKEN": "xxx",
-    "HF_REPO": "roimdev/picx",
+    "GOOGLE_CLIENT_ID": "",
     "STORAGE_TYPE": "R2",
-    "GITLAB_CLIENT_ID": "xxx",
-    "GITLAB_CLIENT_SECRET": "gloas-xx",
-    "VITE_GITLAB_CLIENT_ID": "xx"
+    "HF_REPO": "",
+    "GITLAB_CLIENT_ID": "",
+    "VITE_APP_API_URL": "https://your-domain.com",
+    "VITE_GITHUB_CLIENT_ID": ""
   },
-
   "kv_namespaces": [
     {
-      "binding": "XK",
-      "id": "xxx"
+      "binding": "MUYU_PICX_CACHE",
+      "id": "<KV_NAMESPACE_ID>"
     }
   ],
-
   "r2_buckets": [
     {
-      "binding": "PICX",
+      "binding": "MUYU_PICX_R2_BUCKET",
       "bucket_name": "imgs"
     }
   ],
-
   "d1_databases": [
     {
-      "binding": "DB",
+      "binding": "MUYU_PICX_DB",
       "database_name": "picx-db",
-      "database_id": "xxx"
+      "database_id": "<D1_DATABASE_ID>"
     }
   ]
 }
+// Secrets (do NOT put in vars; use `wrangler pages secret put <NAME>` or `.dev.vars` locally):
+// PICX_AUTH_TOKEN, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET, GITLAB_CLIENT_SECRET, STEAM_API_KEY, HF_TOKEN

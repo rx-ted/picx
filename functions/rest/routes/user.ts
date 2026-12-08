@@ -15,13 +15,13 @@ async function getUserFromRequest(
   let token = c.req.header('Authorization');
   if (!token) return { isAdminToken: false };
   if (token.startsWith('Bearer ')) token = token.substring(7);
-  const authKey = c.env.PICX_AUTH_TOKEN;
+  const authKey = c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN;
   if (!authKey) return { isAdminToken: false };
   if (token === authKey) return { isAdminToken: true };
   try {
     const payload = await verify(token, authKey, 'HS256');
     const jwtUser = payload as unknown as User;
-    const permissions = await loadUserPermissions(c.env.DB, jwtUser.login, c.env.ADMIN_USERS);
+    const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, jwtUser.login, c.env.ADMIN_USERS);
     return { user: { ...jwtUser, ...permissions }, isAdminToken: false };
   } catch (e) {
     console.error(`Auth failed: ${(e as Error).message}`);
@@ -62,18 +62,18 @@ export const userMeStatsHandler = async (c: Context<AppEnv>) => {
   if (!user) return c.json(FailCode('需要登录', StatusCode.NotAuth), 401);
   try {
     const [imageCount, totalSize, totalViews, recentUploads] = await Promise.all([
-      c.env.DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare('SELECT COUNT(*) as count FROM images WHERE user_login = ?')
         .bind(user.login)
         .first<{ count: number }>(),
-      c.env.DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
+      c.env.MUYU_PICX_DB.prepare('SELECT COALESCE(SUM(size), 0) as total FROM images WHERE user_login = ?')
         .bind(user.login)
         .first<{ total: number }>(),
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         'SELECT COALESCE(SUM(view_count), 0) as total FROM images WHERE user_login = ?',
       )
         .bind(user.login)
         .first<{ total: number }>(),
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `SELECT COUNT(*) as count FROM images WHERE user_login = ? AND created_at >= datetime('now', '-7 days')`,
       )
         .bind(user.login)

@@ -38,7 +38,7 @@ folderRoutes.openapi(createFolderRoute, async (c) => {
         400,
       );
     }
-    await c.env.PICX.put(`${data.name}/`, null);
+    await c.env.MUYU_PICX_R2_BUCKET.put(`${data.name}/`, null);
     return c.json(Ok('Success'), 200);
   } catch (e) {
     console.error('Create folder error:', e);

@@ -145,8 +145,10 @@ const githubClientIdEnv = import.meta.env.VITE_GITHUB_CLIENT_ID;
 const authConfig = ref<AuthConfig>({
   allowTokenLogin: true,
   githubLoginEnabled: !!githubClientIdEnv,
+  githubClientId: githubClientIdEnv || '',
   steamLoginEnabled: false,
   googleLoginEnabled: false,
+  googleClientId: '',
   storageProviders: [],
   defaultStorage: 'R2',
 });
@@ -179,7 +181,7 @@ const saveToken = () => {
 };
 
 const loginWithGithub = () => {
-  const clientId = githubClientIdEnv;
+  const clientId = authConfig.value.githubClientId || githubClientIdEnv;
   if (!clientId) {
     ElMessage.error('GitHub 登录未配置');
     return;
@@ -212,7 +214,11 @@ const loginWithGoogle = () => {
 onMounted(async () => {
   try {
     const config = await requestAuthConfig();
-    authConfig.value = config;
+    authConfig.value = {
+      ...config,
+      githubClientId: config.githubClientId || githubClientIdEnv || '',
+      googleClientId: config.googleClientId || '',
+    };
   } catch (e) {
     console.error('Failed to load auth config:', e);
   } finally {

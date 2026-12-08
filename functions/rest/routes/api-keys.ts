@@ -33,7 +33,7 @@ apiKeyRoutes.openapi(listApiKeysRoute, async (c) => {
   const user = c.get('user') as User | undefined;
   if (!user) return c.json(Fail('Not authenticated', 401), 401);
   try {
-    const result = await c.env.DB.prepare(
+    const result = await c.env.MUYU_PICX_DB.prepare(
       'SELECT id, name, key_prefix, created_at, last_used_at, expires_at, is_active FROM api_keys WHERE user_login = ? ORDER BY created_at DESC',
     )
       .bind(user.login)
@@ -87,12 +87,12 @@ apiKeyRoutes.openapi(createApiKeyRoute, async (c) => {
     const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 
     const id = crypto.randomUUID();
-    const dbUser = await c.env.DB.prepare('SELECT id FROM users WHERE login = ?')
+    const dbUser = await c.env.MUYU_PICX_DB.prepare('SELECT id FROM users WHERE login = ?')
       .bind(user.login)
       .first<{ id: number }>();
     if (!dbUser) return c.json(Fail('User not found', 404), 404);
 
-    await c.env.DB.prepare(
+    await c.env.MUYU_PICX_DB.prepare(
       `INSERT INTO api_keys (id, user_id, user_login, key_prefix, key_hash, name, expires_at) 
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
@@ -131,14 +131,14 @@ apiKeyRoutes.openapi(revokeApiKeyRoute, async (c) => {
   if (!user) return c.json(Fail('Not authenticated', 401), 401);
   const id = c.req.param('id');
   try {
-    const key = await c.env.DB.prepare('SELECT user_login FROM api_keys WHERE id = ?')
+    const key = await c.env.MUYU_PICX_DB.prepare('SELECT user_login FROM api_keys WHERE id = ?')
       .bind(id)
       .first<{ user_login: string }>();
     if (!key) return c.json(Fail('Key not found', 404), 404);
     if (key.user_login !== user.login && user.role !== 'admin') {
       return c.json(Fail('Permission denied', 403), 403);
     }
-    await c.env.DB.prepare('DELETE FROM api_keys WHERE id = ?').bind(id).run();
+    await c.env.MUYU_PICX_DB.prepare('DELETE FROM api_keys WHERE id = ?').bind(id).run();
     return c.json(Ok({ id }), 200);
   } catch (e) {
     return c.json(Fail(`Failed to revoke API key: ${(e as Error).message}`, 500), 500);

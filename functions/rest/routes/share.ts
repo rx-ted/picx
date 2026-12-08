@@ -141,7 +141,7 @@ shareRoutes.openapi(createShareRoute, async (c) => {
     }
 
     // Verify image exists in DB (multi-storage)
-    const img = await c.env.DB.prepare(
+    const img = await c.env.MUYU_PICX_DB.prepare(
       'SELECT key, storage_type, expires_at FROM images WHERE key = ?',
     )
       .bind(data.imageKey)
@@ -170,7 +170,7 @@ shareRoutes.openapi(createShareRoute, async (c) => {
     const passwordHash = data.password ? await hashPassword(data.password) : null;
 
     // Store in D1
-    await c.env.DB.prepare(
+    await c.env.MUYU_PICX_DB.prepare(
       `INSERT INTO shares (id, image_key, user_id, user_login, password_hash, max_views, current_views, expires_at, created_at) 
              VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     )
@@ -189,7 +189,7 @@ shareRoutes.openapi(createShareRoute, async (c) => {
     // 记录分享审计日志
     if (user) {
       c.executionCtx.waitUntil(
-        c.env.DB.prepare(
+        c.env.MUYU_PICX_DB.prepare(
           `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
                      VALUES (?, ?, 'share', ?, ?)`,
         )
@@ -244,7 +244,7 @@ shareRoutes.openapi(listMySharesRoute, async (c) => {
   }
 
   try {
-    const results = await c.env.DB.prepare(
+    const results = await c.env.MUYU_PICX_DB.prepare(
       'SELECT * FROM shares WHERE user_login = ? ORDER BY created_at DESC',
     )
       .bind(user.login)
@@ -254,7 +254,7 @@ shareRoutes.openapi(listMySharesRoute, async (c) => {
       (results.results || []).map(async (record) => {
         // Get image info to generate public URL
         // Optimization: could join, but following original logic for now
-        const img = await c.env.DB.prepare('SELECT storage_type FROM images WHERE key = ?')
+        const img = await c.env.MUYU_PICX_DB.prepare('SELECT storage_type FROM images WHERE key = ?')
           .bind(record.image_key)
           .first<{ storage_type?: 'R2' | 'HF' }>();
 
@@ -308,7 +308,7 @@ const getShareRoute = createRoute({
 shareRoutes.openapi(getShareRoute, async (c) => {
   const shareId = c.req.param('id');
 
-  const record = await c.env.DB.prepare('SELECT * FROM shares WHERE id = ?')
+  const record = await c.env.MUYU_PICX_DB.prepare('SELECT * FROM shares WHERE id = ?')
     .bind(shareId)
     .first<DbShare>();
 
@@ -320,7 +320,7 @@ shareRoutes.openapi(getShareRoute, async (c) => {
 
   // Check expiration
   if (expireAt && Date.now() > expireAt) {
-    await c.env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
+    await c.env.MUYU_PICX_DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
     return c.json(Fail('分享链接已过期', 410), 410);
   }
 
@@ -371,7 +371,7 @@ shareRoutes.openapi(verifyShareRoute, async (c) => {
   const shareId = c.req.param('id');
   const { password } = (await c.req.json()) as { password?: string };
 
-  const record = await c.env.DB.prepare('SELECT * FROM shares WHERE id = ?')
+  const record = await c.env.MUYU_PICX_DB.prepare('SELECT * FROM shares WHERE id = ?')
     .bind(shareId)
     .first<DbShare>();
 
@@ -383,7 +383,7 @@ shareRoutes.openapi(verifyShareRoute, async (c) => {
 
   // Check expiration
   if (expireAt && Date.now() > expireAt) {
-    await c.env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
+    await c.env.MUYU_PICX_DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
     return c.json(Fail('分享链接已过期', 410), 410);
   }
 
@@ -404,12 +404,12 @@ shareRoutes.openapi(verifyShareRoute, async (c) => {
   }
 
   // Increment view count in D1
-  await c.env.DB.prepare('UPDATE shares SET current_views = current_views + 1 WHERE id = ?')
+  await c.env.MUYU_PICX_DB.prepare('UPDATE shares SET current_views = current_views + 1 WHERE id = ?')
     .bind(shareId)
     .run();
 
   // Get image storage type for URL
-  const img = await c.env.DB.prepare('SELECT storage_type FROM images WHERE key = ?')
+  const img = await c.env.MUYU_PICX_DB.prepare('SELECT storage_type FROM images WHERE key = ?')
     .bind(record.image_key)
     .first<{ storage_type?: 'R2' | 'HF' }>();
   const provider = getProviderByType(c, img?.storage_type || 'R2');
@@ -446,7 +446,7 @@ const deleteShareRoute = createRoute({
 shareRoutes.openapi(deleteShareRoute, async (c) => {
   const shareId = c.req.param('id');
 
-  const result = await c.env.DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
+  const result = await c.env.MUYU_PICX_DB.prepare('DELETE FROM shares WHERE id = ?').bind(shareId).run();
 
   if (result.meta.changes === 0) {
     return c.json(Fail('分享链接不存在', 404), 404);
@@ -456,7 +456,7 @@ shareRoutes.openapi(deleteShareRoute, async (c) => {
   const user = c.get('user');
   if (user) {
     c.executionCtx.waitUntil(
-      c.env.DB.prepare(
+      c.env.MUYU_PICX_DB.prepare(
         `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
                  VALUES (?, ?, 'delete_share', ?, ?)`,
       )

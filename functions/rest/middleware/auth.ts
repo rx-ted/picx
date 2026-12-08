@@ -7,9 +7,9 @@ import type { User, DbUser } from '../type';
 
 export type Bindings = {
   BASE_URL: string;
-  XK: KVNamespace;
-  PICX: R2Bucket;
-  DB: D1Database; // D1 数据库
+  MUYU_PICX_CACHE: KVNamespace;
+  MUYU_PICX_R2_BUCKET: R2Bucket;
+  MUYU_PICX_DB: D1Database; // D1 数据库
   PICX_AUTH_TOKEN: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
@@ -178,7 +178,8 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
     c.req.path.startsWith('/rest/github/login') ||
     c.req.path.startsWith('/rest/steam/') ||
     c.req.path.startsWith('/rest/google/') ||
-    c.req.path === '/rest/auth/config'
+    c.req.path === '/rest/auth/config' ||
+    c.req.path === '/rest/config'
   ) {
     await next();
     return;
@@ -203,7 +204,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
     return c.json(NotAuth(), 401);
   }
 
-  const authKey = c.env.PICX_AUTH_TOKEN;
+  const authKey = c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN;
   if (!authKey) {
     return c.json(Fail('system not auth setting'), 500);
   }
@@ -216,7 +217,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
     }
     c.set('isAdminToken', true);
     try {
-      const systemUser = await getOrCreateSystemUser(c.env.DB);
+      const systemUser = await getOrCreateSystemUser(c.env.MUYU_PICX_DB);
       c.set('user', systemUser);
     } catch (e) {
       console.error('Failed to load system user:', e);
@@ -234,7 +235,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
         return c.json(FailCode('Invalid API Key format', StatusCode.NotAuth), 401);
       }
 
-      const keyRecord = await c.env.DB.prepare(
+      const keyRecord = await c.env.MUYU_PICX_DB.prepare(
         'SELECT * FROM api_keys WHERE key_prefix = ? AND is_active = 1',
       )
         .bind(prefix)
@@ -265,13 +266,13 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
 
       // Load user permissions
       const permissions = await loadUserPermissions(
-        c.env.DB,
+        c.env.MUYU_PICX_DB,
         keyRecord.user_login,
         c.env.ADMIN_USERS,
       );
 
       // Get basic user info
-      const dbUser = await c.env.DB.prepare(
+      const dbUser = await c.env.MUYU_PICX_DB.prepare(
         'SELECT id, login, name, avatar_url FROM users WHERE login = ?',
       )
         .bind(keyRecord.user_login)
@@ -318,7 +319,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
 
       // Update last_used_at
       c.executionCtx.waitUntil(
-        c.env.DB.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?')
+        c.env.MUYU_PICX_DB.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?')
           .bind(new Date().toISOString(), keyRecord.id)
           .run(),
       );
@@ -340,7 +341,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
     const jwtUser = payload as unknown as User;
 
     // 从 D1 加载用户权限
-    const permissions = await loadUserPermissions(c.env.DB, jwtUser.login, c.env.ADMIN_USERS);
+    const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, jwtUser.login, c.env.ADMIN_USERS);
 
     // 合并用户信息和权限
     const user: User = {
