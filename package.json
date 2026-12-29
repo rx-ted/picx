@@ -33,7 +33,7 @@
     "browser-image-compression": "^2.0.2",
     "copy-to-clipboard": "^4.0.2",
     "element-plus": "^2.14.9",
-    "hono": "^4.13.23",
+    "hono": "^4.13.26",
     "nsfwjs": "^4.4.0",
     "vue": "^3.5.47",
     "vue-i18n": "^11.4.26",
