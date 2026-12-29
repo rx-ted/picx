@@ -489,14 +489,31 @@ const handleBatchDeleteConfirm = async () => {
   loading.value = true;
   try {
     const keysArray = Array.from(selectedKeys.value);
-    const keysStr = keysArray.join(',');
-    await requestDeleteImage({ keys: keysStr });
+    const res = await requestDeleteImage({ keys: keysArray });
+    const deletedKeys = new Set(
+      (res?.results || []).filter((r) => r.status === 'deleted').map((r) => r.key),
+    );
 
-    ElMessage.success(t('manage.deleteSuccess'));
-    // Update local list
-    uploadedImages.value = uploadedImages.value.filter((img) => !selectedKeys.value.has(img.key));
-    selectedKeys.value.clear();
-    batchDeleteVisible.value = false;
+    if (deletedKeys.size > 0) {
+      uploadedImages.value = uploadedImages.value.filter((img) => !deletedKeys.has(img.key));
+      for (const key of deletedKeys) selectedKeys.value.delete(key);
+    }
+
+    if (res?.summary?.failed > 0) {
+      const msg = t('manage.deletePartial', {
+        deleted: res.summary.deleted,
+        failed: res.summary.failed,
+      });
+      ElMessage.warning(msg === 'manage.deletePartial' ? `已删除 ${res.summary.deleted} 项，失败 ${res.summary.failed} 项` : msg);
+    } else {
+      ElMessage.success(t('manage.deleteSuccess'));
+      batchDeleteVisible.value = false;
+      selectedKeys.value.clear();
+    }
+
+    if (selectedKeys.value.size === 0) {
+      batchDeleteVisible.value = false;
+    }
   } catch (err) {
     console.error('Batch delete failed:', err);
   } finally {
@@ -698,7 +715,16 @@ const deleteImage = (src: string) => {
   requestDeleteImage({
     keys: src,
   }).then((res) => {
-    uploadedImages.value = uploadedImages.value.filter((item) => item.key !== res);
+    const deletedKeys = new Set(
+      (res?.results || []).filter((r) => r.status === 'deleted').map((r) => r.key),
+    );
+    if (deletedKeys.size > 0) {
+      uploadedImages.value = uploadedImages.value.filter((item) => !deletedKeys.has(item.key));
+      ElMessage.success(t('manage.deleteSuccess'));
+    } else {
+      const first = res?.results?.[0];
+      ElMessage.error(first?.message || t('manage.deleteFailed'));
+    }
   });
 };
 

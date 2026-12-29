@@ -20,6 +20,7 @@ import type {
   CurrentUserInfo,
   UploadConfigItem,
   ApiKey,
+  DeleteImagesResponse,
 } from './types';
 import storage from './storage';
 const request = axios.create({
@@ -100,8 +101,8 @@ export interface TokenLoginResult {
 }
 export const checkToken = (data: AuthToken): Promise<boolean | TokenLoginResult> =>
   request.post('/rest/checkToken', data);
-export const requestDeleteImage = (data: ImgDel): Promise<string> =>
-  request.delete('/rest', { data });
+export const requestDeleteImage = (data: ImgDel): Promise<DeleteImagesResponse> =>
+  request.delete('/rest/images', { data });
 export const requestRenameImage = (data: { oldKey: string; newKey: string }): Promise<string> =>
   request.post('/rest/rename', data);
 export const requestUpdateImageTags = (data: {
@@ -374,7 +375,10 @@ export const requestVerifyAlbumShare = (
 // API Key API
 // ============================================
 export const requestApiKeys = (): Promise<ApiKey[]> => request.get('/rest/api-keys');
-export const requestCreateApiKey = (data: { name: string; expires_at?: string }): Promise<ApiKey> =>
-  request.post('/rest/api-keys', data);
+export const requestCreateApiKey = (data: {
+  name: string;
+  expires_at?: string;
+  scopes?: string[];
+}): Promise<ApiKey> => request.post('/rest/api-keys', data);
 export const requestRevokeApiKey = (id: string): Promise<any> =>
   request.delete(`/rest/api-keys/${id}`);

@@ -3,7 +3,7 @@
   "version": "1.0.1",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "vite dev",
     "build": "vite build",
     "deploy": "vite build && wrangler deploy",
     "cf:typegen": "wrangler types",
@@ -14,7 +14,7 @@
     "lint": "biome lint .",
     "fix": "biome check . --fix",
     "openapi:generate": "tsx scripts/generate-openapi.mjs",
-    "openapi:lint": "pnpm --package=@redocly/cli@latest dlx redocly lint openapi.json"
+    "openapi:lint": "pnpm --package=@redocly/cli@latest dlx redocly lint docs/openapi.json"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^7.3.1",

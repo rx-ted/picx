@@ -8,7 +8,7 @@
 
 当前项目通过 Hono（Cloudflare Pages Functions）提供 REST API，并使用 TypeScript 实现后端业务逻辑。
 
-原有 `docs/API.md` 采用手动维护接口说明的方式，存在以下问题：
+原有 `docs/openapi.json`（历史手写文档 `API.md` 已删除） 采用手动维护接口说明的方式，存在以下问题：
 
 - API 文档需要人工同步，容易与代码不一致。
 - 请求参数和响应结构缺乏统一的类型约束。
@@ -27,11 +27,11 @@
 5. 支持 JWT、Admin Token、API Key 等现有认证方式。
 6. 支持通过 OpenAPI JSON 导入第三方 API 调试工具。
 7. 避免重复维护接口定义。
-8. 逐步淘汰原有手写 API 文档（`docs/API.md` 迁移为参考/说明文档，而非契约来源）。
+8. 逐步淘汰原有手写 API 文档（`docs/openapi.json`（历史手写文档 `API.md` 已删除） 迁移为参考/说明文档，而非契约来源）。
 
 ### 核心原则
 
-- **契约以代码为准**：以 `functions/rest/routes/*.ts`、`functions/rest/type.ts`、`functions/rest/middleware/*.ts`、`src/utils/request.ts` 的实际行为为依据；`docs/API.md` 仅作交叉参考。
+- **契约以代码为准**：以 `functions/rest/routes/*.ts`、`functions/rest/type.ts`、`functions/rest/middleware/*.ts`、`src/utils/request.ts` 的实际行为为依据；`docs/openapi.json`（历史手写文档 `API.md` 已删除） 仅作交叉参考。
 - **增量迁移**：先接入文档入口和公共 Schema，再按模块迁移，不一次性重写。
 - **兼容优先**：不改变现有 API 路径、HTTP Method、请求/响应字段语义；HTTP 状态码将统一治理（见第 8 节），需前后端同步适配。
 - **文档可验证**：`/rest/openapi.json` 可生成，`/rest/docs` 可打开并能调通接口。
@@ -524,7 +524,7 @@ pnpm build
 
 ## 16. 旧 API 文档迁移计划
 
-原有 `docs/API.md` 不再作为 API 定义的主要来源，但在迁移阶段用于交叉核对。
+原有 `docs/openapi.json`（历史手写文档 `API.md` 已删除） 不再作为 API 定义的主要来源，但在迁移阶段用于交叉核对。
 
 ### Phase 1：基础接入
 
@@ -536,7 +536,7 @@ pnpm build
 
 ### Phase 2：公共 Schema、状态码与接口盘点
 
-- [ ] 盘点真实接口（以 `routes/*.ts` + `middleware/auth.ts` + `src/utils/request.ts` 为准，`docs/API.md` 交叉参考）
+- [ ] 盘点真实接口（以 `routes/*.ts` + `middleware/auth.ts` + `src/utils/request.ts` 为准，`docs/openapi.json`（历史手写文档 `API.md` 已删除） 交叉参考）
 - [ ] 定义公共 `ApiResponse` / `ApiErrorResponse` / Pagination Schema（贴合 `type.ts`，`code` 与 HTTP 状态码一致）
 - [ ] 统一状态码策略：后端错误统一 `c.json(..., status)`；补齐 401/403/404/409/413/415/429 等语义
 - [ ] 同步适配前端 `src/utils/request.ts`：兼容非 2xx 响应，401 保持登录失效处理，错误消息从 `response.data.msg` 读取
@@ -558,14 +558,14 @@ pnpm build
 - [ ] 增加 OpenAPI 导出/校验脚本与 CI（如适用）
 - [ ] 验证第三方工具导入（Postman/Apifox 等）
 - [ ] 更新 README / 文档导航（指向 `/rest/docs`）
-- [ ] 将 `docs/API.md` 降级为说明文档或按模块逐步清理重复内容
+- [ ] 将 `docs/openapi.json`（历史手写文档 `API.md` 已删除） 降级为说明文档或按模块逐步清理重复内容
 - [ ] 建立“新增/修改接口必须同步 Schema”的评审规则
 
 ## 17. AI Coding Agent 开发约定
 
 执行 API 文档迁移时，应遵守以下要求：
 
-1. 开发前先读取 `docs/AI_CONTEXT.md`、`docs/OPENAPI.md`、`docs/API.md` 与相关 REST 路由。
+1. 开发前先读取 `docs/AI_CONTEXT.md`、`docs/OPENAPI.md`、`docs/openapi.json`（历史手写文档 `API.md` 已删除） 与相关 REST 路由。
 2. 以实际代码行为为依据，不根据旧文档猜测接口行为。
 3. 保留现有 API 路径、HTTP Method、请求/响应字段语义和鉴权语义。
 4. 优先复用 Zod Schema 描述请求和响应，公共结构放在 `schemas/`。

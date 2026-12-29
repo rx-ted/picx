@@ -1,7 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { Fail, Build, type ImgItem, type User } from '../type';
 import { checkFileType, getFileName, hashPassword } from '../utils';
-import { auth, type AppEnv } from '../middleware/auth';
+import { auth, hasApiKeyScope, type AppEnv } from '../middleware/auth';
 import { uploadRateLimit } from '../middleware/rateLimit';
 import { getProviderByType } from '../storage';
 import { ApiErrorResponses, okJson } from '../schemas/response';
@@ -100,6 +100,9 @@ const uploadRoute = createRoute({
 
 // batch upload file (with rate limiting)
 uploadRoutes.openapi(uploadRoute, async (c) => {
+  if (c.get('isApiKey') && !hasApiKeyScope(c, 'image:upload')) {
+    return c.json(Fail('API Key missing required scope: image:upload', 403), 403);
+  }
   const files = await c.req.formData();
   const images = files.getAll('files');
   let customPath = files.get('path');
@@ -233,12 +236,12 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
       // 存储删除token
       await c.env.MUYU_PICX_CACHE.put(`del:${delToken}`, object.key);
 
-      // 同步图片信息到 D1 数据库
+      // 同步图片信息到 D1 数据库（主记录同步写入，保证上传成功即元数据可查）
       if (user) {
         console.log(`[Upload] Syncing to DB - key: ${object.key}, user_login: ${user.login}`);
         const tagsJson = tags.length > 0 ? JSON.stringify(tags) : null;
-        c.executionCtx.waitUntil(
-          c.env.MUYU_PICX_DB.prepare(
+        try {
+          await c.env.MUYU_PICX_DB.prepare(
             `INSERT INTO images (key, user_id, user_login, original_name, size, mime_type, folder, expires_at, storage_type, tags, nsfw, nsfw_score, is_private, private_password_hash) 
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
@@ -258,51 +261,53 @@ uploadRoutes.openapi(uploadRoute, async (c) => {
               isPrivate ? 1 : 0,
               privatePasswordHash,
             )
-            .run()
-            .then((result) => {
-              console.log(
-                `[Upload] Image inserted to DB successfully - key: ${object.key}, meta: ${JSON.stringify(result.meta)}`,
-              );
-              // 更新用户统计
-              return c.env.MUYU_PICX_DB.prepare(
-                `UPDATE users SET 
-                                storage_used = storage_used + ?, 
-                                upload_count = upload_count + 1 
-                             WHERE login = ?`,
-              )
-                .bind(finalSize, user.login)
-                .run();
-            })
-            .then((result) => {
-              console.log(
-                `[Upload] User stats updated - login: ${user.login}, meta: ${JSON.stringify(result.meta)}`,
-              );
-              // 记录上传审计日志
-              return c.env.MUYU_PICX_DB.prepare(
-                `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
-                             VALUES (?, ?, 'upload', ?, ?)`,
-              )
-                .bind(
-                  user.id,
-                  user.login,
-                  object.key,
-                  JSON.stringify({ size: finalSize, originalName: originalName, storageType }),
+            .run();
+
+          // 统计/审计异步处理
+          c.executionCtx.waitUntil(
+            (async () => {
+              try {
+                await c.env.MUYU_PICX_DB.prepare(
+                  `UPDATE users SET 
+                                  storage_used = storage_used + ?, 
+                                  upload_count = upload_count + 1 
+                               WHERE login = ?`,
                 )
-                .run();
-            })
-            .catch((e) => {
-              console.error(`[Upload] Failed to sync image to DB - key: ${object.key}, error:`, e);
-            }),
-        );
+                  .bind(finalSize, user.login)
+                  .run();
+                await c.env.MUYU_PICX_DB.prepare(
+                  `INSERT INTO audit_logs (user_id, user_login, action, target_key, details) 
+                               VALUES (?, ?, 'upload', ?, ?)`,
+                )
+                  .bind(
+                    user.id,
+                    user.login,
+                    object.key,
+                    JSON.stringify({ size: finalSize, originalName: originalName, storageType }),
+                  )
+                  .run();
+              } catch (e) {
+                console.error(`[Upload] Failed to update stats/audit - key: ${object.key}, error:`, e);
+              }
+            })(),
+          );
+        } catch (e) {
+          console.error(`[Upload] Failed to insert image metadata - key: ${object.key}, error:`, e);
+          // 补偿：回滚已上传对象，避免脏对象
+          try {
+            await storage.delete(object.key);
+            await c.env.MUYU_PICX_CACHE.delete(`del:${delToken}`);
+          } catch (rollbackErr) {
+            console.error(`[Upload] Rollback failed - key: ${object.key}, error:`, rollbackErr);
+          }
+          errs.push(`${file.name}: Failed to persist image metadata`);
+          continue;
+        }
 
         // Sync to Album if specified
         if (albumId) {
           c.executionCtx.waitUntil(
             (async () => {
-              // Verify ownership (can be cached or lightweight)
-              // We do this check inside waitUntil to not block response,
-              // but ideally we should verify before uploading if strict.
-              // For UX speed, we do it here. If invalid, it just won't associate.
               const album = await c.env.MUYU_PICX_DB.prepare(
                 'SELECT id FROM albums WHERE id = ? AND user_id = ?',
               )

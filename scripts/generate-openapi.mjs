@@ -86,6 +86,6 @@ for (const [p, methods] of Object.entries(doc.paths || {})) {
   }
 }
 
-const out = resolve(root, 'openapi.json')
+const out = resolve(root, 'docs/openapi.json')
 writeFileSync(out, JSON.stringify(doc, null, 2) + '\n')
 console.log(`Generated ${out}`)

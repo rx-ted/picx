@@ -178,10 +178,22 @@ export interface ApiKey {
   key_prefix: string;
   key_hash: string;
   name: string;
+  scopes: string; // comma-separated scopes
   created_at: string;
   last_used_at: string | null;
   expires_at: string | null;
+  revoked_at: string | null;
   is_active: number; // 0 or 1
 }
+
+export const API_KEY_SCOPES = [
+  'image:upload',
+  'image:read',
+  'image:delete',
+  'folder:read',
+  'folder:write',
+] as const;
+
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
 export default StatusCode;

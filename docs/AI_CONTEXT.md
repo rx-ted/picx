@@ -12,7 +12,7 @@
 picx 是基于 Cloudflare 平台的图片托管与管理应用。
 
 | 层 | 技术/职责 |
-|---|---|
+| --- | --- |
 | Frontend | Vue 3、TypeScript、Vite、Vue Router、Element Plus、Tailwind CSS |
 | API | Cloudflare Pages Functions、Hono |
 | Object Storage | Cloudflare R2、Hugging Face Dataset |
@@ -32,7 +32,7 @@ src/utils/request.ts
   ↓
 /rest/*
   ↓
-functions/rest/[[route]].ts
+worker/index.ts
   ↓
 Business Routes
   ↓
@@ -51,20 +51,20 @@ D1 / KV / StorageProvider / OAuth
 优先根据任务选择首批文件，不要无目的地扫描整个仓库。
 
 | 任务 | 首批读取 | 按需继续 |
-|---|---|---|
-| API 能力、参数、示例 | `docs/API.md`（参考）+ `docs/OPENAPI.md`（契约规范） | 对应 `functions/rest/routes/*.ts`、`/rest/openapi.json` |
-| 图片上传、校验 | `functions/rest/routes/upload.ts` | `storage.ts`、`type.ts`、`UploadImages.vue`、`components/upload/*` |
-| 图片列表、搜索、重命名、标签、删除 | `functions/rest/routes/images.ts` | `ManageImages.vue`、`ImageItem.vue`、`request.ts` |
-| R2 / HF 存储适配 | `functions/rest/storage.ts` | `upload.ts`、`images.ts`、Wrangler bindings |
-| 登录、OAuth、Token | `functions/rest/routes/auth.ts` | `middleware/auth.ts`、`useAuth.ts`、`auth.vue` |
-| 用户信息、统计 | `functions/rest/routes/user.ts` | `request.ts`、`types.ts` |
-| API Key | `functions/rest/routes/api-keys.ts` | `middleware/auth.ts`、`AdminApiKeys.vue` |
-| 文件夹 | `functions/rest/routes/folders.ts` | `request.ts`、相关页面和组件 |
-| 分享链接、密码、访问 | `functions/rest/routes/share.ts` | `ShareView.vue`、`MySharesView.vue`、`ShareDialog.vue` |
-| 相册、公开相册 | `functions/rest/routes/album.ts` | `components/album/*` |
-| 管理后台、用户、审计、统计 | `functions/rest/routes/admin.ts` | `AdminView.vue`、`components/admin/*` |
-| 系统设置 | `functions/rest/routes/settings.ts` | `ConfigService.ts`、`AdminSettings.vue` |
-| D1 表结构、字段 | `migrations/*.sql` | `functions/rest/type.ts`、对应 route SQL |
+| --- | --- | --- |
+| API 能力、参数、契约 | `docs/openapi.json`（快照）+ `docs/OPENAPI.md`（规范） | 对应 `worker/routes/*.ts`、`/rest/openapi.json` |
+| 图片上传、校验 | `worker/routes/upload.ts` | `storage.ts`、`type.ts`、`UploadImages.vue`、`components/upload/*` |
+| 图片列表、搜索、重命名、标签、删除 | `worker/routes/images.ts` | `ManageImages.vue`、`ImageItem.vue`、`request.ts` |
+| R2 / HF 存储适配 | `worker/storage.ts` | `upload.ts`、`images.ts`、Wrangler bindings |
+| 登录、OAuth、Token | `worker/routes/auth.ts` | `middleware/auth.ts`、`useAuth.ts`、`auth.vue` |
+| 用户信息、统计 | `worker/routes/user.ts` | `request.ts`、`types.ts` |
+| API Key | `worker/routes/api-keys.ts` | `middleware/auth.ts`、`AdminApiKeys.vue` |
+| 文件夹 | `worker/routes/folders.ts` | `request.ts`、相关页面和组件 |
+| 分享链接、密码、访问 | `worker/routes/share.ts` | `ShareView.vue`、`MySharesView.vue`、`ShareDialog.vue` |
+| 相册、公开相册 | `worker/routes/album.ts` | `components/album/*` |
+| 管理后台、用户、审计、统计 | `worker/routes/admin.ts` | `AdminView.vue`、`components/admin/*` |
+| 系统设置 | `worker/routes/settings.ts` | `ConfigService.ts`、`AdminSettings.vue` |
+| D1 表结构、字段 | `migrations/*.sql` | `worker/type.ts`、对应 route SQL |
 | Cloudflare 绑定、部署 | `wrangler.jsonc`（模板） | `docs/D1_SETUP.md`、`package.json`（本地/生产用 `wrangler.local.jsonc` / `wrangler.prod.jsonc`，不提交） |
 | 页面路由 | `src/plugins/router.ts` | `src/layouts/*`、`src/views/*` |
 | 前端请求、拦截器 | `src/utils/request.ts` | `src/utils/types.ts`、对应后端 route |
@@ -83,7 +83,7 @@ D1 / KV / StorageProvider / OAuth
 │   ├── ARCHITECTURE_AND_BACKUP_PLAN.md
 │   └── images/
 │
-├── functions/rest/
+├── worker/
 │   ├── [[route]].ts
 │   ├── middleware/
 │   │   ├── auth.ts
@@ -145,7 +145,7 @@ D1 / KV / StorageProvider / OAuth
 主要页面：
 
 | 页面 | 文件 |
-|---|---|
+| --- | --- |
 | 首页 | `src/views/HomeView.vue` |
 | 图片管理 | `src/views/ManageImages.vue` |
 | 图片上传 | `src/views/UploadImages.vue` |
@@ -173,14 +173,14 @@ D1 / KV / StorageProvider / OAuth
 
 Hono 应用入口：
 
-`functions/rest/[[route]].ts`
+`worker/index.ts`
 
 API 详细参数、请求体和响应示例：
 
-`docs/API.md`
+`docs/openapi.json`
 
 | 路由模块 | 主要职责 |
-|---|---|
+| --- | --- |
 | `auth.ts` | OAuth、Token 登录、认证配置 |
 | `upload.ts` | 图片上传 |
 | `images.ts` | 图片列表、重命名、标签、删除、图片读取 |
@@ -218,11 +218,11 @@ API 详细参数、请求体和响应示例：
 
 后端认证核心：
 
-`functions/rest/middleware/auth.ts`
+`worker/middleware/auth.ts`
 
 OAuth 实现：
 
-`functions/rest/routes/auth.ts`
+`worker/routes/auth.ts`
 
 前端认证状态：
 
@@ -231,7 +231,7 @@ OAuth 实现：
 项目涉及以下认证方式：
 
 | 认证方式 | 说明 |
-|---|---|
+| --- | --- |
 | JWT | 用户身份认证 |
 | Admin Token | 管理员 Token，配置项 `PICX_AUTH_TOKEN` |
 | API Key | 请求头 `X-API-Key` |
@@ -259,12 +259,12 @@ px_{prefix}.{secret}
 
 实现位置：
 
-`functions/rest/storage.ts`
+`worker/storage.ts`
 
 定义了 `StorageProvider` 抽象及对应实现。
 
 | Provider | 说明 |
-|---|---|
+| --- | --- |
 | R2StorageProvider | Cloudflare R2 |
 | HFStorageProvider | Hugging Face Dataset |
 
@@ -284,7 +284,7 @@ px_{prefix}.{secret}
 
 1. 创建下一个编号的 migration。
 2. 不随意修改已经部署的历史 migration。
-3. 同步检查 `functions/rest/type.ts`。
+3. 同步检查 `worker/type.ts`。
 4. 检查相关 route 中的 SQL 读写逻辑。
 5. 检查 `src/utils/types.ts`。
 6. 检查前端请求和展示逻辑。
@@ -302,7 +302,7 @@ px_{prefix}.{secret}
 常见绑定名称：
 
 | Binding | 类型 |
-|---|---|
+| --- | --- |
 | `PICX` | R2 Bucket |
 | `DB` | D1 Database |
 | `XK` | KV Namespace |
@@ -335,7 +335,7 @@ px_{prefix}.{secret}
 ```text
 docs/API.md
     ↓
-functions/rest/routes/<module>.ts
+worker/routes/<module>.ts
     ↓
 src/utils/request.ts
     ↓
@@ -364,7 +364,7 @@ pnpm fix
 
 1. 先读取本文件，再根据任务选择相关源文件。
 2. 不要默认扫描整个 `src/` 或 `functions/`。
-3. API 任务先读取 `docs/API.md`（参考）与 `docs/OPENAPI.md`（契约规范）；运行态以 `/rest/openapi.json` 为准。
+3. API 任务先读取 `docs/OPENAPI.md`（规范）与 `docs/openapi.json`（快照）；运行态以 `/rest/openapi.json` 为准。
 4. 沿真实调用链追踪：页面 → request.ts → Hono route → Service / Storage / D1。
 5. 数据库变更必须检查 migration、后端类型、SQL 和前端类型。
 6. 权限变更必须检查服务端认证和授权。
@@ -378,10 +378,10 @@ pnpm fix
 ## 11. 常见任务的最小读取清单
 
 | 用户需求 | 推荐读取 |
-|---|---|
-| 如何调用上传 API | 本文 §5 + `docs/API.md` 上传章节 |
+| --- | --- |
+| 如何调用上传 API | 本文 §5 + `docs/openapi.json` 上传章节 |
 | 修改上传流程 | `upload.ts` + `storage.ts` + `request.ts` + 上传组件 |
-| 新增 REST 接口 | `[[route]].ts` + 对应 route + `docs/API.md` + `request.ts` |
+| 新增 REST 接口 | `[[route]].ts` + 对应 route + `docs/openapi.json` + `request.ts` |
 | 修改登录/权限 | `auth.ts` + `middleware/auth.ts` + `useAuth.ts` + 对应页面 |
 | 增加数据库字段 | 最新 migration + `type.ts` + 对应 route SQL + 前端类型 |
 | 修改存储供应商 | `storage.ts` + `upload.ts` + `images.ts` + Wrangler bindings |
@@ -395,4 +395,3 @@ pnpm fix
 当项目目录、API、路由、Cloudflare 绑定或技术栈发生变化时，同步更新本文件。
 
 本文件只提供导航和上下文，不应作为具体实现细节的唯一依据。
-

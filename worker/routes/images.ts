@@ -1,9 +1,9 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { verify } from 'hono/jwt';
-import { Ok, Fail, type ImgItem, type ImgList, type ImgReq } from '../type';
+import { Ok, Fail, FailCode, type ImgItem, type ImgList, type ImgReq } from '../type';
 import type { User, DbImage } from '../type';
 import { parseRange, hashPassword } from '../utils';
-import { auth, type AppEnv, getOrCreateSystemUser, loadUserPermissions } from '../middleware/auth';
+import { auth, hasApiKeyScope, type AppEnv, getOrCreateSystemUser, loadUserPermissions } from '../middleware/auth';
 import { listRateLimit } from '../middleware/rateLimit';
 import { getProviderByType } from '../storage';
 import { ApiErrorResponses, okJson, ErrorResponseSchema } from '../schemas/response';
@@ -22,6 +22,20 @@ function canViewAllImages(user: User | undefined, isAdminToken: boolean): boolea
   if (user.role === 'admin') return true;
   if (user.canViewAll) return true;
   return false;
+}
+
+function requireScope(c: any, scope: string) {
+  if (!hasApiKeyScope(c, scope)) {
+    return c.json(FailCode(`API Key missing required scope: ${scope}`, 403), 403);
+  }
+  return null;
+}
+
+function canManageImage(user: User | undefined, isAdminToken: boolean, ownerLogin: string | null | undefined) {
+  if (isAdminToken) return true;
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  return !!ownerLogin && ownerLogin === user.login;
 }
 
 const ImgItemSchema = z
@@ -76,7 +90,7 @@ const listRoute = createRoute({
   operationId: 'post_list',
   tags: ['Images'],
   summary: 'List images',
-  security: [],
+  security: [{}, { BearerAuth: [] }, { ApiKeyAuth: [] }, { AdminTokenAuth: [] }],
   middleware: [listRateLimit] as const,
   request: {
     body: {
@@ -98,17 +112,77 @@ imageRoutes.openapi(listRoute, async (c) => {
   // 手动解析用户认证（不阻断匿名访问）
   let user: User | undefined;
   let isAdminToken = false;
+  let apiKeyScopes: string[] = [];
+  let isApiKey = false;
+
   let token = c.req.header('Authorization');
+  const xApiKey = c.req.header('X-API-Key');
+  if (!token && xApiKey) token = xApiKey;
+  else if (token?.startsWith('Bearer ')) token = token.substring(7);
+
   if (token) {
-    if (token.startsWith('Bearer ')) token = token.substring(7);
     try {
-      if (token === (c.env.PICX_AUTH_TOKEN || c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN)) {
-        isAdminToken = true;
-        const systemUser = await getOrCreateSystemUser(c.env.MUYU_PICX_DB);
-        c.set('user', systemUser);
-        user = systemUser;
+      const authKey = c.env.PICX_AUTH_TOKEN || c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN;
+      if (token === authKey) {
+        if (c.env.ALLOW_TOKEN_LOGIN === 'true') {
+          isAdminToken = true;
+          const systemUser = await getOrCreateSystemUser(c.env.MUYU_PICX_DB);
+          c.set('user', systemUser);
+          user = systemUser;
+        }
+      } else if (token.startsWith('px_')) {
+        const [rawPrefix, secret] = token.split('.');
+        const prefix = rawPrefix ? rawPrefix.replace(/^px_/, '') : '';
+        if (prefix && secret) {
+          const keyRecord = await c.env.MUYU_PICX_DB.prepare(
+            'SELECT * FROM api_keys WHERE key_prefix = ? AND is_active = 1 AND revoked_at IS NULL',
+          )
+            .bind(prefix)
+            .first<any>();
+          if (keyRecord) {
+            const encoder = new TextEncoder();
+            const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(secret));
+            const hashHex = Array.from(new Uint8Array(hashBuffer))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+            const notExpired = !keyRecord.expires_at || Date.now() <= new Date(keyRecord.expires_at).getTime();
+            if (hashHex === keyRecord.key_hash && notExpired) {
+              const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, keyRecord.user_login, c.env.ADMIN_USERS);
+              const dbUser = await c.env.MUYU_PICX_DB.prepare(
+                'SELECT id, login, name, avatar_url FROM users WHERE login = ?',
+              )
+                .bind(keyRecord.user_login)
+                .first<any>();
+              if (dbUser) {
+                user = {
+                  id: dbUser.id,
+                  login: dbUser.login,
+                  name: dbUser.name || '',
+                  avatar_url: dbUser.avatar_url || '',
+                  ...permissions,
+                } as User;
+                isApiKey = true;
+                apiKeyScopes = String(keyRecord.scopes || '')
+                  .split(',')
+                  .map((s: string) => s.trim())
+                  .filter(Boolean);
+                c.set('user', user);
+                c.set('isApiKey', true);
+                c.set('apiKeyScopes', apiKeyScopes);
+                c.executionCtx.waitUntil(
+                  c.env.MUYU_PICX_DB.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?')
+                    .bind(new Date().toISOString(), keyRecord.id)
+                    .run(),
+                );
+              }
+            }
+          }
+        }
+        if (isApiKey && !apiKeyScopes.includes('image:read')) {
+          return c.json(FailCode('API Key missing required scope: image:read', 403), 403);
+        }
       } else {
-        const payload = await verify(token, (c.env.PICX_AUTH_TOKEN || c.env.MUYU_PICX_R2_BUCKET_AUTH_TOKEN), 'HS256');
+        const payload = await verify(token, authKey, 'HS256');
         const jwtUser = payload as unknown as User;
         const permissions = await loadUserPermissions(c.env.MUYU_PICX_DB, jwtUser.login, c.env.ADMIN_USERS);
         user = { ...jwtUser, ...permissions };
@@ -118,6 +192,9 @@ imageRoutes.openapi(listRoute, async (c) => {
       // Token 无效，按匿名用户处理
       console.error('List auth parse failed:', e);
     }
+  }
+  if (isApiKey && !apiKeyScopes.includes('image:read')) {
+    return c.json(FailCode('API Key missing required scope: image:read', 403), 403);
   }
   const viewAll = canViewAllImages(user, isAdminToken);
 
@@ -368,7 +445,7 @@ const renameRoute = createRoute({
   operationId: 'post_rename',
   tags: ['Images'],
   summary: 'Rename image key',
-  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
+  security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }, { AdminTokenAuth: [] }],
   middleware: [auth] as const,
   request: {
     body: {
@@ -391,9 +468,21 @@ const renameRoute = createRoute({
 
 imageRoutes.openapi(renameRoute, async (c) => {
   try {
+    const scopeErr = requireScope(c, 'image:upload') || requireScope(c, 'image:delete');
+    if (scopeErr) return scopeErr;
+
     const data = (await c.req.json()) as { oldKey: string; newKey: string };
     if (!data.oldKey || !data.newKey) {
       return c.json(Fail('Missing oldKey or newKey', 400), 400);
+    }
+    if (data.oldKey === data.newKey) {
+      return c.json(Fail('newKey must be different from oldKey', 400), 400);
+    }
+
+    const user = c.get('user') as User | undefined;
+    const isAdminToken = c.get('isAdminToken') || false;
+    if (!user && !isAdminToken) {
+      return c.json(FailCode('Not authenticated', 401), 401);
     }
 
     // 获取图片详情以确定存储方式
@@ -405,6 +494,17 @@ imageRoutes.openapi(renameRoute, async (c) => {
       return c.json(Fail('Image not found in DB', 404), 404);
     }
 
+    if (!canManageImage(user, isAdminToken, img.user_login)) {
+      return c.json(FailCode('Permission denied', 403), 403);
+    }
+
+    const existing = await c.env.MUYU_PICX_DB.prepare('SELECT key FROM images WHERE key = ?')
+      .bind(data.newKey)
+      .first<{ key: string }>();
+    if (existing) {
+      return c.json(Fail('Target key already exists', 409), 409);
+    }
+
     const provider = getProviderByType(c, img.storage_type || 'R2');
     const oldObject = await provider.get(data.oldKey);
     if (!oldObject) {
@@ -413,23 +513,23 @@ imageRoutes.openapi(renameRoute, async (c) => {
 
     // Copy file to new key
     await provider.put(data.newKey, oldObject.body!, {
-      contentType: oldObject.contentType!,
+      contentType: oldObject.contentType || img.mime_type || undefined,
       metadata: oldObject.metadata,
     });
 
-    // Delete old file
-    await provider.delete(data.oldKey);
+    // Update DB first (canonical metadata), then delete old object
+    await c.env.MUYU_PICX_DB.prepare('UPDATE images SET key = ? WHERE key = ?')
+      .bind(data.newKey, data.oldKey)
+      .run();
 
-    // 同步更新 D1 数据库
-    c.executionCtx.waitUntil(
-      c.env.MUYU_PICX_DB.prepare('UPDATE images SET key = ? WHERE key = ?')
-        .bind(data.newKey, data.oldKey)
-        .run()
-        .catch((e) => console.error('Failed to update image key in DB:', e)),
-    );
+    try {
+      await provider.delete(data.oldKey);
+    } catch (e) {
+      console.error('Failed to delete old object after rename:', e);
+      // metadata already points to new key; old object becomes orphan but not data-loss
+    }
 
     // 记录审计日志
-    const user = c.get('user') as User | undefined;
     if (user) {
       c.executionCtx.waitUntil(
         c.env.MUYU_PICX_DB.prepare(
@@ -457,125 +557,227 @@ imageRoutes.openapi(renameRoute, async (c) => {
   }
 });
 
-/**
- * 从 D1 删除图片记录并更新用户统计
- */
-async function deleteImageFromDb(c: any, key: string): Promise<void> {
+type DeleteImageResult = {
+  key: string;
+  status: 'deleted' | 'not_found' | 'forbidden' | 'failed';
+  message?: string;
+};
+
+async function deleteImageOwned(
+  c: any,
+  key: string,
+  user: User | undefined,
+  isAdminToken: boolean,
+): Promise<DeleteImageResult> {
   try {
     const db = c.env.MUYU_PICX_DB;
-    // 获取图片信息用于更新用户统计
     const image = await db
-      .prepare('SELECT user_login, size, storage_type FROM images WHERE key = ?')
+      .prepare('SELECT key, user_login, size, storage_type FROM images WHERE key = ?')
       .bind(key)
-      .first<{ user_login: string; size: number; storage_type: string }>();
+      .first<{ key: string; user_login: string; size: number; storage_type: string | null }>();
 
-    if (image) {
-      // 从物理存储删除
-      const provider = getProviderByType(c, (image.storage_type as any) || 'R2');
-      await provider.delete(key);
-
-      // 删除图片记录
-      await db.prepare('DELETE FROM images WHERE key = ?').bind(key).run();
-
-      // 更新用户存储统计
-      await db
-        .prepare('UPDATE users SET storage_used = MAX(0, storage_used - ?) WHERE login = ?')
-        .bind(image.size, image.user_login)
-        .run();
+    if (!image) {
+      // If DB has no record, do not delete arbitrary storage objects via this API.
+      return { key, status: 'not_found', message: 'Image not found' };
     }
+
+    if (!canManageImage(user, isAdminToken, image.user_login)) {
+      return { key, status: 'forbidden', message: 'Permission denied' };
+    }
+
+    const provider = getProviderByType(c, (image.storage_type as any) || 'R2');
+    try {
+      await provider.delete(key);
+    } catch (e) {
+      // continue to remove DB record? no - report failure to avoid lying
+      return { key, status: 'failed', message: `Storage delete failed: ${(e as Error).message}` };
+    }
+
+    await db.prepare('DELETE FROM images WHERE key = ?').bind(key).run();
+    await db
+      .prepare('UPDATE users SET storage_used = MAX(0, storage_used - ?) WHERE login = ?')
+      .bind(image.size || 0, image.user_login)
+      .run();
+
+    // best-effort cleanup of delete token is not tracked here; token-based links expire naturally
+
+    if (user) {
+      c.executionCtx.waitUntil(
+        db
+          .prepare(
+            `INSERT INTO audit_logs (user_id, user_login, action, target_key, details)
+             VALUES (?, ?, 'delete', ?, ?)`,
+          )
+          .bind(user.id, user.login, key, JSON.stringify({ storageType: image.storage_type || 'R2' }))
+          .run()
+          .catch((e: unknown) => console.error('Failed to log delete:', e)),
+      );
+    }
+
+    return { key, status: 'deleted' };
   } catch (e) {
-    console.error('Failed to delete image from DB/Storage:', e);
+    console.error('Failed to delete image:', e);
+    return { key, status: 'failed', message: (e as Error).message };
   }
 }
 
-// 删除key (GET方式，保持兼容)
+/**
+ * 兼容旧内部调用（无鉴权上下文）- 仅用于已验证的 token 删除流程
+ */
+async function deleteImageByToken(c: any, key: string): Promise<void> {
+  const db = c.env.MUYU_PICX_DB;
+  const image = await db
+    .prepare('SELECT user_login, size, storage_type FROM images WHERE key = ?')
+    .bind(key)
+    .first<{ user_login: string; size: number; storage_type: string }>();
+
+  if (image) {
+    const provider = getProviderByType(c, (image.storage_type as any) || 'R2');
+    await provider.delete(key);
+    await db.prepare('DELETE FROM images WHERE key = ?').bind(key).run();
+    await db
+      .prepare('UPDATE users SET storage_used = MAX(0, storage_used - ?) WHERE login = ?')
+      .bind(image.size || 0, image.user_login)
+      .run();
+  } else {
+    // No DB record: try deleting from default provider for legacy orphan cleanup
+    const provider = getProviderByType(c, 'R2');
+    try {
+      await provider.delete(key);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+// 删除key (GET方式，已废弃)：为避免未授权删除，返回 410
 const delByIdRoute = createRoute({
   method: 'get',
   path: '/del/:id{.+}',
   operationId: 'get_del_id',
   tags: ['Images'],
-  summary: 'Delete image by stored delete token/key id (compat)',
+  summary: 'Deprecated: delete image by key (disabled)',
+  description: 'Deprecated and disabled for security reasons. Use DELETE /rest/images (authenticated) instead.',
+  deprecated: true,
   security: [],
   request: {
     params: KeyParamSchema,
   },
   responses: {
-    ...okJson(z.string(), 'Deleted key'),
+    410: {
+      description: 'Gone',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+        },
+      },
+    },
     ...ApiErrorResponses,
   },
 });
 
 imageRoutes.openapi(delByIdRoute, async (c) => {
-  const key = c.req.param('id');
-  if (!key) {
-    return c.json(Fail('not delete key', 400), 400);
-  }
-  // 同步删除 D1 记录和物理文件
-  c.executionCtx.waitUntil(deleteImageFromDb(c, key));
-  return c.json(Ok(key), 200);
+  return c.json(Fail('This endpoint is disabled. Use authenticated DELETE /rest/images instead.', 410), 410);
 });
 
 // delete image (DELETE方式)
-const deleteImagesRoute = createRoute({
-  method: 'delete',
-  path: '/',
-  operationId: 'delete',
-  tags: ['Images'],
-  summary: 'Delete images by keys',
-  security: [{ BearerAuth: [] }, { AdminTokenAuth: [] }],
-  middleware: [auth] as const,
-  request: {
-    body: {
-      content: {
-        'application/json': {
-          schema: z.object({
-            keys: z.string().openapi({ description: 'Comma-separated image keys to delete' }),
-          }),
-        },
-      },
-      required: true,
-    },
-  },
-  responses: {
-    ...okJson(z.string(), 'Deleted keys'),
-    ...ApiErrorResponses,
-  },
+const deleteImagesBodySchema = z.object({
+  keys: z.union([z.string(), z.array(z.string())]).openapi({
+    description: 'Image keys to delete (comma-separated string or string array)',
+  }),
 });
 
-imageRoutes.openapi(deleteImagesRoute, async (c) => {
-  const params = (await c.req.json()) as { keys: string };
-  const keys = params.keys;
-  if (!keys || keys.length < 1) {
+const deleteImagesResponseSchema = z.object({
+  results: z.array(
+    z.object({
+      key: z.string(),
+      status: z.enum(['deleted', 'not_found', 'forbidden', 'failed']),
+      message: z.string().optional(),
+    }),
+  ),
+  summary: z.object({
+    requested: z.number(),
+    deleted: z.number(),
+    failed: z.number(),
+  }),
+});
+
+const makeDeleteImagesRoute = (path: '/' | '/images', operationId: string) =>
+  createRoute({
+    method: 'delete',
+    path,
+    operationId,
+    tags: ['Images'],
+    summary: 'Delete images by keys',
+    security: [{ BearerAuth: [] }, { ApiKeyAuth: [] }, { AdminTokenAuth: [] }],
+    middleware: [auth] as const,
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: deleteImagesBodySchema,
+          },
+        },
+        required: true,
+      },
+    },
+    responses: {
+      ...okJson(deleteImagesResponseSchema, 'Delete results'),
+      ...ApiErrorResponses,
+    },
+  });
+
+const deleteImagesHandler = async (c: any) => {
+  const scopeErr = requireScope(c, 'image:delete');
+  if (scopeErr) return scopeErr;
+
+  const user = c.get('user') as User | undefined;
+  const isAdminToken = c.get('isAdminToken') || false;
+  if (!user && !isAdminToken) {
+    return c.json(FailCode('Not authenticated', 401), 401);
+  }
+
+  const body = (await c.req.json()) as { keys: string | string[] };
+  const rawKeys = body?.keys;
+  const keys = (Array.isArray(rawKeys) ? rawKeys : String(rawKeys || '').split(','))
+    .map((k) => k.trim())
+    .filter(Boolean);
+
+  if (keys.length === 0) {
     return c.json(Fail('not delete keys', 400), 400);
   }
-  const arr = keys.split(',');
-  const user = c.get('user') as User | undefined;
-
-  try {
-    for (const it of arr) {
-      if (it?.length) {
-        // 同步删除 D1 记录和物理文件
-        c.executionCtx.waitUntil(deleteImageFromDb(c, it));
-
-        // 记录审计日志
-        if (user) {
-          c.executionCtx.waitUntil(
-            c.env.MUYU_PICX_DB.prepare(
-              `INSERT INTO audit_logs (user_id, user_login, action, target_key) 
-                             VALUES (?, ?, 'delete', ?)`,
-            )
-              .bind(user.id, user.login, it)
-              .run()
-              .catch((e) => console.error('Failed to log delete:', e)),
-          );
-        }
-      }
-    }
-  } catch (e) {
-    console.log(`img delete error:${(e as Error).message}`);
+  if (keys.length > 100) {
+    return c.json(Fail('Too many keys (max 100)', 400), 400);
   }
-  return c.json(Ok(keys), 200);
-});
+
+  const results: DeleteImageResult[] = [];
+  for (const key of keys) {
+    results.push(await deleteImageOwned(c, key, user, isAdminToken));
+  }
+
+  const deleted = results.filter((r) => r.status === 'deleted').length;
+  const failed = results.filter((r) => r.status !== 'deleted').length;
+  const payload = {
+    results,
+    summary: {
+      requested: results.length,
+      deleted,
+      failed,
+    },
+  };
+
+  if (deleted === 0) {
+    const allForbidden = results.every((r) => r.status === 'forbidden');
+    const allNotFound = results.every((r) => r.status === 'not_found');
+    const status = allForbidden ? 403 : allNotFound ? 404 : 400;
+    return c.json({ code: status, msg: 'No images deleted', data: payload }, status as any);
+  }
+
+  return c.json(Ok(payload), 200);
+};
+
+imageRoutes.openapi(makeDeleteImagesRoute('/images', 'delete_images'), deleteImagesHandler);
+imageRoutes.openapi(makeDeleteImagesRoute('/', 'delete_images_compat'), deleteImagesHandler);
 
 // 获取删除链接信息 (公开)
 const delInfoRoute = createRoute({
@@ -665,7 +867,7 @@ imageRoutes.openapi(delImageRoute, async (c) => {
   }
 
   try {
-    await deleteImageFromDb(c, key);
+    await deleteImageByToken(c, key);
     await c.env.MUYU_PICX_CACHE.delete(`del:${token}`);
     return c.json(Ok('Delete success'), 200);
   } catch (e) {
@@ -999,7 +1201,7 @@ imageRoutes.openapi(getImageRoute, async (c) => {
   if (img.expires_at) {
     const expiresAt = new Date(img.expires_at).getTime();
     if (!Number.isNaN(expiresAt) && Date.now() > expiresAt) {
-      c.executionCtx.waitUntil(deleteImageFromDb(c, id));
+      c.executionCtx.waitUntil(deleteImageByToken(c, id));
       return c.json(Fail('Image expired', 404), 404);
     }
   }

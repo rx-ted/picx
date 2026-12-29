@@ -49,7 +49,22 @@ export interface ImgList {
 }
 
 export interface ImgDel {
-  keys: string;
+  keys: string | string[];
+}
+
+export interface DeleteImageResult {
+  key: string;
+  status: 'deleted' | 'not_found' | 'forbidden' | 'failed';
+  message?: string;
+}
+
+export interface DeleteImagesResponse {
+  results: DeleteImageResult[];
+  summary: {
+    requested: number;
+    deleted: number;
+    failed: number;
+  };
 }
 
 export interface ImgReq {
@@ -213,13 +228,17 @@ export interface AlbumShareInfo {
 // ============================================
 // API Key 相关类型
 // ============================================
+export type ApiKeyScope = 'image:upload' | 'image:read' | 'image:delete' | 'folder:read' | 'folder:write';
+
 export interface ApiKey {
   id: string;
   name: string;
   key_prefix: string;
   key?: string; // Only present when just created
+  scopes?: ApiKeyScope[];
   created_at: string;
   last_used_at: string | null;
   expires_at: string | null;
+  revoked_at?: string | null;
   is_active: number;
 }

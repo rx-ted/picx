@@ -33,9 +33,34 @@ export type Variables = {
   user?: User;
   isAdminToken?: boolean; // 是否使用管理员 Token 登录
   isApiKey?: boolean; // 是否使用 API Key 登录
+  apiKeyScopes?: string[]; // API Key scopes
+  apiKeyId?: string; // API Key ID
 };
 
 export type AppEnv = { Bindings: Bindings; Variables: Variables };
+
+export function parseApiKeyScopes(scopes: string | null | undefined): string[] {
+  if (!scopes) return [];
+  return scopes
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function hasApiKeyScope(c: Context<AppEnv>, scope: string): boolean {
+  if (!c.get('isApiKey')) return true; // non-API-key auth is not limited by API key scopes
+  const scopes = c.get('apiKeyScopes') || [];
+  return scopes.includes(scope);
+}
+
+export const requireApiKeyScope = (scope: string) => {
+  return async (c: Context<AppEnv>, next: Next) => {
+    if (!hasApiKeyScope(c, scope)) {
+      return c.json(FailCode(`API Key missing required scope: ${scope}`, 403), 403);
+    }
+    await next();
+  };
+};
 
 /**
  * 检查用户是否是超级管理员
@@ -238,7 +263,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
       }
 
       const keyRecord = await c.env.MUYU_PICX_DB.prepare(
-        'SELECT * FROM api_keys WHERE key_prefix = ? AND is_active = 1',
+        'SELECT * FROM api_keys WHERE key_prefix = ? AND is_active = 1 AND revoked_at IS NULL',
       )
         .bind(prefix)
         .first<ApiKey>();
@@ -247,7 +272,7 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
         return c.json(FailCode('Invalid or inactive API Key', StatusCode.NotAuth), 401);
       }
 
-      // Simple hash comparison (using a fast hash like SHA-256)
+      // Simple hash comparison (using SHA-256)
       const encoder = new TextEncoder();
       const data = encoder.encode(secret);
       const hashBuffer = await crypto.subtle.digest('SHA-256', data);
@@ -291,32 +316,34 @@ export const auth = async (c: Context<AppEnv>, next: Next) => {
         avatar_url: dbUser.avatar_url || '',
         ...permissions,
       };
+      const scopes = parseApiKeyScopes(keyRecord.scopes);
       c.set('user', user);
       c.set('isAdminToken', false);
       c.set('isApiKey', true);
+      c.set('apiKeyScopes', scopes);
+      c.set('apiKeyId', keyRecord.id);
 
-      // Restrict API Key permissions
+      // API keys are never allowed on admin routes
+      if (c.req.path.startsWith('/rest/admin')) {
+        return c.json(FailCode('API Key cannot access admin endpoints', 403), 403);
+      }
+
+      // Conservative allowlist for API keys (defense in depth; routes also enforce scopes/ownership)
       const path = c.req.path;
       const method = c.req.method;
-      const allowedRoutes = [
-        { path: '/rest/upload', method: 'POST' },
-        { path: '/rest/list', method: 'POST' },
-        { path: '/rest/', method: 'DELETE' }, // Batch delete
-        { path: '/rest/checkToken', method: 'GET' },
-      ];
+      const apiKeyAllowed =
+        (path === '/rest/upload' && method === 'POST') ||
+        (path === '/rest/list' && method === 'POST') ||
+        (path === '/rest/images' && method === 'DELETE') ||
+        (path === '/rest/' && method === 'DELETE') ||
+        (path === '/rest/rename' && method === 'POST') ||
+        (path === '/rest/checkToken' && method === 'GET') ||
+        (path === '/rest/folder' && method === 'POST') ||
+        (path === '/rest/folders' && (method === 'GET' || method === 'POST' || method === 'DELETE')) ||
+        (path.startsWith('/rest/folders/') && (method === 'GET' || method === 'POST' || method === 'DELETE'));
 
-      const isAllowed =
-        allowedRoutes.some((route) => path === route.path && method === route.method) ||
-        (path.startsWith('/rest/del/') && method === 'GET');
-
-      if (!isAllowed) {
-        return c.json(
-          FailCode(
-            'API Key has limited permissions. Only upload, list, and delete are allowed.',
-            403,
-          ),
-          403,
-        );
+      if (!apiKeyAllowed) {
+        return c.json(FailCode('API Key is not allowed for this endpoint', 403), 403);
       }
 
       // Update last_used_at

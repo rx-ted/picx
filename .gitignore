@@ -17,5 +17,3 @@ backup/
 # Wrangler local/private configs
 wrangler.toml
 
-# Generated OpenAPI spec
-openapi.json

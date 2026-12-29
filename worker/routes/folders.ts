@@ -1,6 +1,6 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
-import { Ok, Fail, type Folder } from '../type';
-import { auth, type AppEnv } from '../middleware/auth';
+import { Ok, Fail, FailCode, type Folder } from '../type';
+import { auth, hasApiKeyScope, type AppEnv } from '../middleware/auth';
 import { ApiErrorResponses, okJson } from '../schemas/response';
 
 const folderRoutes = new OpenAPIHono<AppEnv>();
@@ -26,6 +26,9 @@ const createFolderRoute = createRoute({
 });
 
 folderRoutes.openapi(createFolderRoute, async (c) => {
+  if (c.get('isApiKey') && !hasApiKeyScope(c, 'folder:write')) {
+    return c.json(FailCode('API Key missing required scope: folder:write', 403), 403);
+  }
   try {
     const data = (await c.req.json()) as Folder;
     const regx = /^[A-Za-z0-9_-\u4e00-\u9fa5]+$/;

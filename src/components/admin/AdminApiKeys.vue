@@ -37,6 +37,15 @@ const expiryOptions = [
   { label: t('admin.apiKeyExpiration90Days'), value: 90 },
 ];
 
+const scopeOptions = [
+  { label: 'image:upload', value: 'image:upload' },
+  { label: 'image:read', value: 'image:read' },
+  { label: 'image:delete', value: 'image:delete' },
+  { label: 'folder:read', value: 'folder:read' },
+  { label: 'folder:write', value: 'folder:write' },
+];
+const selectedScopes = ref<string[]>(['image:upload', 'image:read', 'image:delete']);
+
 const loadApiKeys = async () => {
   loading.value = true;
   try {
@@ -53,6 +62,10 @@ const handleCreate = async () => {
     ElMessage.warning(t('admin.apiKeyNamePlaceholder'));
     return;
   }
+  if (selectedScopes.value.length === 0) {
+    ElMessage.warning('请选择至少一个权限范围');
+    return;
+  }
 
   try {
     let expiresAt: string | undefined;
@@ -61,12 +74,17 @@ const handleCreate = async () => {
       date.setDate(date.getDate() + expiryOption.value);
       expiresAt = date.toISOString();
     }
-    const result = await requestCreateApiKey({ name: newKeyName.value, expires_at: expiresAt });
+    const result = await requestCreateApiKey({
+      name: newKeyName.value,
+      expires_at: expiresAt,
+      scopes: selectedScopes.value,
+    });
     createdKey.value = result;
     showCreateDialog.value = false;
     showSuccessDialog.value = true;
     newKeyName.value = '';
     expiryOption.value = 0;
+    selectedScopes.value = ['image:upload', 'image:read', 'image:delete'];
     loadApiKeys();
   } catch (e) {
     console.error(e);
@@ -135,6 +153,7 @@ onMounted(() => {
             <tr>
               <th class="text-left px-6 py-4 bg-gray-50 dark:bg-gray-800 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">{{ t('admin.apiKeyName') }}</th>
               <th class="text-left px-6 py-4 bg-gray-50 dark:bg-gray-800 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">{{ t('admin.apiKeyPrefix') }}</th>
+              <th class="text-left px-6 py-4 bg-gray-50 dark:bg-gray-800 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">Scopes</th>
               <th class="text-left px-6 py-4 bg-gray-50 dark:bg-gray-800 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">{{ t('admin.apiKeyCreated') }}</th>
               <th class="text-left px-6 py-4 bg-gray-50 dark:bg-gray-800 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">{{ t('admin.apiKeyLastUsed') }}</th>
               <th class="text-left px-6 py-4 bg-gray-50 dark:bg-gray-800 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">{{ t('admin.apiKeyStatus') }}</th>
@@ -145,19 +164,27 @@ onMounted(() => {
             <tr v-for="key in apiKeys" :key="key.id">
               <td class="px-6 py-4 whitespace-nowrap border-b border-gray-100 dark:border-gray-800 font-medium text-gray-900 dark:text-gray-100">{{ key.name }}</td>
               <td class="px-6 py-4 whitespace-nowrap border-b border-gray-100 dark:border-gray-800"><code class="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-800 rounded">{{ key.key_prefix }}...</code></td>
+              <td class="px-6 py-4 border-b border-gray-100 dark:border-gray-800 text-xs text-gray-500">
+                <div class="flex flex-wrap gap-1">
+                  <span v-for="scope in (key.scopes || [])" :key="scope" class="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-800 rounded">
+                    {{ scope }}
+                  </span>
+                  <span v-if="!key.scopes || key.scopes.length === 0">-</span>
+                </div>
+              </td>
               <td class="px-6 py-4 whitespace-nowrap border-b border-gray-100 dark:border-gray-800 text-sm text-gray-500">{{ formatDate(key.created_at) }}</td>
               <td class="px-6 py-4 whitespace-nowrap border-b border-gray-100 dark:border-gray-800 text-sm text-gray-500">{{ formatDate(key.last_used_at) }}</td>
               <td class="px-6 py-4 whitespace-nowrap border-b border-gray-100 dark:border-gray-800">
                 <span :class="[
                   'inline-flex items-center px-2 py-0.5 rounded text-xs font-medium',
-                  key.is_active ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-500' : 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-500'
+                  key.is_active && !key.revoked_at ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-500' : 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-500'
                 ]">
-                  <FontAwesomeIcon :icon="key.is_active ? faCircleCheck : faCircleXmark" class="mr-1" />
-                  {{ key.is_active ? t('admin.apiKeyActive') : t('admin.apiKeyInactive') }}
+                  <FontAwesomeIcon :icon="key.is_active && !key.revoked_at ? faCircleCheck : faCircleXmark" class="mr-1" />
+                  {{ key.is_active && !key.revoked_at ? t('admin.apiKeyActive') : (key.revoked_at ? 'Revoked' : t('admin.apiKeyInactive')) }}
                 </span>
               </td>
               <td class="px-6 py-4 whitespace-nowrap border-b border-gray-100 dark:border-gray-800">
-                <BaseButton type="danger" size="sm" @click="handleRevoke(key)">
+                <BaseButton type="danger" size="sm" :disabled="!!key.revoked_at || !key.is_active" @click="handleRevoke(key)">
                   <FontAwesomeIcon :icon="faTrash" />
                 </BaseButton>
               </td>
@@ -188,6 +215,16 @@ onMounted(() => {
           v-model="expiryOption"
           :options="expiryOptions"
         />
+      </div>
+      <div class="py-4">
+        <label class="block text-sm font-medium mb-2">权限范围 (Scopes)</label>
+        <div class="space-y-2">
+          <label v-for="opt in scopeOptions" :key="opt.value" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <input type="checkbox" :value="opt.value" v-model="selectedScopes" class="rounded border-gray-300" />
+            <span>{{ opt.label }}</span>
+          </label>
+        </div>
+        <p class="mt-2 text-xs text-gray-500">默认仅开放图片上传/读取/删除；需要文件夹接口时再勾选 folder 权限。</p>
       </div>
     </BaseDialog>
 
