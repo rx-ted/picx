@@ -504,7 +504,11 @@ const handleBatchDeleteConfirm = async () => {
         deleted: res.summary.deleted,
         failed: res.summary.failed,
       });
-      ElMessage.warning(msg === 'manage.deletePartial' ? `已删除 ${res.summary.deleted} 项，失败 ${res.summary.failed} 项` : msg);
+      ElMessage.warning(
+        msg === 'manage.deletePartial'
+          ? `已删除 ${res.summary.deleted} 项，失败 ${res.summary.failed} 项`
+          : msg,
+      );
     } else {
       ElMessage.success(t('manage.deleteSuccess'));
       batchDeleteVisible.value = false;

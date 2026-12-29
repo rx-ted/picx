@@ -228,7 +228,12 @@ export interface AlbumShareInfo {
 // ============================================
 // API Key 相关类型
 // ============================================
-export type ApiKeyScope = 'image:upload' | 'image:read' | 'image:delete' | 'folder:read' | 'folder:write';
+export type ApiKeyScope =
+  | 'image:upload'
+  | 'image:read'
+  | 'image:delete'
+  | 'folder:read'
+  | 'folder:write';
 
 export interface ApiKey {
   id: string;
